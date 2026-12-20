@@ -66,6 +66,10 @@ const breakdown = await fetchChildVaults(
 const overview = await fetchUserVaultOverview('0xYourWalletAddress');
 ```
 
+## Underlying SDK
+
+Built with [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) ([docs](https://docs.siebly.com/hyperliquid/) | [siebly.com](https://siebly.com)).
+
 ## Licence
 
 MIT
