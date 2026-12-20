@@ -13,6 +13,27 @@ No API keys or private keys are needed. Every query uses Hyperliquid's public in
 - **Machine-readable output**: pass `--json` on any command for scripting, dashboards, or agents.
 - **Mainnet and testnet**: pass `--testnet` to query Hyperliquid testnet.
 
+## Install from npm
+
+Run it straight away with `npx`:
+
+```bash
+npx hyperliquid-vault-tracker --help
+```
+
+Or install it globally to get the `hyperliquid-vaults` command:
+
+```bash
+npm install -g hyperliquid-vault-tracker
+hyperliquid-vaults --help
+```
+
+Use it as a library in your own project:
+
+```bash
+npm install hyperliquid-vault-tracker
+```
+
 ## Quick start
 
 ```bash
