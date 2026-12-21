@@ -1,6 +1,6 @@
 {
   "name": "hyperliquid-vault-tracker",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read-only TypeScript CLI and library to inspect Hyperliquid vaults, TVL rankings, APR, period PnL, top depositors, and wallet vault positions.",
   "type": "module",
   "license": "MIT",
@@ -12,18 +12,26 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "smoke": "node dist/smoke.js",
+    "prepublishOnly": "npm run typecheck && npm run build",
     "start": "node dist/cli.js"
   },
   "keywords": [
     "hyperliquid",
     "hyperliquid-api",
-    "vaults",
+    "hyperliquid-sdk",
+    "hyperliquid-typescript-sdk",
+    "hyperliquid-javascript-sdk",
+    "hyperliquid-vaults",
     "hlp",
-    "defi",
+    "crypto-exchange-api",
     "perpetuals",
+    "defi",
+    "vault-tracker",
     "cli",
     "typescript",
-    "nodejs"
+    "nodejs",
+    "siebly"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -36,7 +44,12 @@
     "typescript": "^5.8.0"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/smoke.*",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md"
   ],
   "repository": {
     "type": "git",

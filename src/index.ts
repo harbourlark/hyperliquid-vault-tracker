@@ -1,5 +1,4 @@
 import {
-  RestClient,
   type LeadingVault,
   type PortfolioPeriod,
   type PortfolioSnapshot,
@@ -7,9 +6,22 @@ import {
   type VaultDetails,
   type VaultFollower,
 } from '@siebly/hyperliquid-api';
+import { clearClientCache, getRestClient } from './clients.js';
+import {
+  ValidationError,
+  dedupeAddresses,
+  isValidAddress,
+  normalizeAddress,
+  validateTimeoutMs,
+  validateTopFollowers,
+  withTimeout,
+} from './validation.js';
+
+export const HLP_VAULT_ADDRESS = '0xdfc24b077bc1425ad1dea75bcb6f8158e10df303';
 
 export interface VaultTrackerOptions {
   testnet?: boolean;
+  timeoutMs?: number;
 }
 
 export interface PeriodMetrics {
@@ -46,10 +58,6 @@ export interface UserVaultOverview {
   totalDepositedUsd: number;
 }
 
-function createClient(options: VaultTrackerOptions = {}): RestClient {
-  return new RestClient({ testnet: Boolean(options.testnet) });
-}
-
 function latestPoint(series: Array<[number, string]>): number | null {
   const last = series[series.length - 1];
   if (!last) return null;
@@ -70,10 +78,7 @@ function summarisePeriod(
   };
 }
 
-function toVaultReport(
-  details: VaultDetails,
-  topLimit: number,
-): VaultReport {
+function toVaultReport(details: VaultDetails, topLimit: number): VaultReport {
   const periods = details.portfolio.map(([period, snapshot]) =>
     summarisePeriod(period, snapshot),
   );
@@ -111,23 +116,43 @@ export async function fetchVaultReport(
   vaultAddress: string,
   options: VaultTrackerOptions & { user?: string; topFollowers?: number } = {},
 ): Promise<VaultReport | null> {
-  const client = createClient(options);
-  const details = await client.getVaultDetails({
-    vaultAddress,
-    ...(options.user ? { user: options.user } : {}),
-  });
+  const addr = normalizeAddress(vaultAddress, 'vaultAddress');
+  const user = options.user
+    ? normalizeAddress(options.user, 'user')
+    : undefined;
+  const topLimit = validateTopFollowers(options.topFollowers);
+  const timeoutMs = validateTimeoutMs(options.timeoutMs);
+
+  const client = getRestClient(Boolean(options.testnet));
+  const details = await withTimeout(
+    client.getVaultDetails({
+      vaultAddress: addr,
+      ...(user ? { user } : {}),
+    }),
+    timeoutMs,
+    `getVaultDetails(${addr})`,
+  );
   if (!details) return null;
-  return toVaultReport(details, options.topFollowers ?? 10);
+  return toVaultReport(details, topLimit);
 }
 
 export async function fetchVaultComparison(
   vaultAddresses: string[],
   options: VaultTrackerOptions = {},
 ): Promise<VaultReport[]> {
-  const client = createClient(options);
+  const uniqueAddresses = dedupeAddresses(vaultAddresses, 'vaultAddress');
+  if (uniqueAddresses.length === 0) {
+    throw new ValidationError('Provide at least one 0x vault address.');
+  }
+  const timeoutMs = validateTimeoutMs(options.timeoutMs);
+  const client = getRestClient(Boolean(options.testnet));
   const results = await Promise.all(
-    vaultAddresses.map((vaultAddress) =>
-      client.getVaultDetails({ vaultAddress }),
+    uniqueAddresses.map((vaultAddress) =>
+      withTimeout(
+        client.getVaultDetails({ vaultAddress }),
+        timeoutMs,
+        `getVaultDetails(${vaultAddress})`,
+      ),
     ),
   );
   return results
@@ -156,11 +181,17 @@ export async function fetchUserVaultOverview(
   user: string,
   options: VaultTrackerOptions = {},
 ): Promise<UserVaultOverview> {
-  const client = createClient(options);
-  const [leadingVaults, deposits] = await Promise.all([
-    client.getLeadingVaults({ user }),
-    client.getUserVaultDeposits({ user }),
-  ]);
+  const wallet = normalizeAddress(user, 'user');
+  const timeoutMs = validateTimeoutMs(options.timeoutMs);
+  const client = getRestClient(Boolean(options.testnet));
+  const [leadingVaults, deposits] = await withTimeout(
+    Promise.all([
+      client.getLeadingVaults({ user: wallet }),
+      client.getUserVaultDeposits({ user: wallet }),
+    ]),
+    timeoutMs,
+    `fetchUserVaultOverview(${wallet})`,
+  );
 
   const sortedDeposits = [...deposits].sort(
     (a, b) => Number(b.equity) - Number(a.equity),
@@ -171,12 +202,21 @@ export async function fetchUserVaultOverview(
   }, 0);
 
   return {
-    user,
+    user: wallet,
     leadingVaults,
     deposits: sortedDeposits,
     totalDepositedUsd,
   };
 }
+
+export {
+  ValidationError,
+  clearClientCache,
+  dedupeAddresses,
+  getRestClient,
+  isValidAddress,
+  normalizeAddress,
+};
 
 export type {
   LeadingVault,
