@@ -30,7 +30,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test \"test/*.test.mjs\"",
+    "test": "npm run build && node --test test/*.test.mjs",
     "smoke": "node dist/smoke.js",
     "prepublishOnly": "npm run typecheck && npm test",
     "start": "node dist/cli.js"
