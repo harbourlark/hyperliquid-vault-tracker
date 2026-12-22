@@ -6,6 +6,22 @@ import {
   type VaultDetails,
   type VaultFollower,
 } from '@siebly/hyperliquid-api';
+import {
+  analyseVaultDetails,
+  computeDepositorConcentration,
+  computeVaultDrawdown,
+  rankVaults,
+  summarisePortfolioAllocation,
+  type ConcentrationTier,
+  type DepositorConcentration,
+  type DrawdownMetrics,
+  type PortfolioAllocationSummary,
+  type RankVaultsOptions,
+  type RankedVaultRow,
+  type VaultAllocationRow,
+  type VaultDetailsAnalysis,
+  type VaultSortMetric,
+} from './analytics.js';
 import { clearClientCache, getRestClient } from './clients.js';
 import {
   ValidationError,
@@ -211,18 +227,32 @@ export async function fetchUserVaultOverview(
 
 export {
   ValidationError,
+  analyseVaultDetails,
   clearClientCache,
+  computeDepositorConcentration,
+  computeVaultDrawdown,
   dedupeAddresses,
   getRestClient,
   isValidAddress,
   normalizeAddress,
+  rankVaults,
+  summarisePortfolioAllocation,
 };
 
 export type {
+  ConcentrationTier,
+  DepositorConcentration,
+  DrawdownMetrics,
   LeadingVault,
+  PortfolioAllocationSummary,
   PortfolioPeriod,
   PortfolioSnapshot,
+  RankVaultsOptions,
+  RankedVaultRow,
   UserVaultDeposit,
+  VaultAllocationRow,
   VaultDetails,
+  VaultDetailsAnalysis,
   VaultFollower,
+  VaultSortMetric,
 };

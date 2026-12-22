@@ -9,8 +9,11 @@ import {
   fetchVaultComparison,
   fetchVaultReport,
   isValidAddress,
+  rankVaults,
+  type VaultSortMetric,
 } from './index.js';
 import {
+  formatRankedVaults,
   formatUserVaultOverview,
   formatVaultReport,
   formatVaultTable,
@@ -19,16 +22,25 @@ import {
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json') as { name: string; version: string };
 
+const VALID_SORT_METRICS = new Set<VaultSortMetric>([
+  'tvl',
+  'apr',
+  'pnl',
+  'followers',
+  'volume30d',
+]);
+
 const HELP = `${pkg.name} v${pkg.version}
 
-Inspect Hyperliquid vaults, parent/child vault structures, APR, period PnL,
-top depositors, and wallet vault positions using read-only public endpoints
-(no API keys required).
+Inspect and rank Hyperliquid vaults, parent/child vault structures, APR,
+period PnL, top depositors, and wallet vault positions using read-only public
+endpoints (no API keys required).
 
 Usage:
   hyperliquid-vaults inspect <vaultAddress> [--user <wallet>] [--top <n>] [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults children <parentVaultAddress> [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults compare <vaultAddress1> <vaultAddress2> [...] [--timeout <ms>] [--testnet] [--json]
+  hyperliquid-vaults rank <vaultAddress1> <vaultAddress2> [...] [--sort tvl|apr|pnl|followers|volume30d] [--open-only] [--exclude-closed] [--min-tvl <usd>] [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults user <walletAddress> [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults --version | -v
   hyperliquid-vaults --help | -h
@@ -36,6 +48,7 @@ Usage:
 Examples:
   hyperliquid-vaults inspect 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --top 5
   hyperliquid-vaults children 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+  hyperliquid-vaults rank 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 0x010461c14e146ac35fe42271bdc1134ee31c703a --sort apr
   hyperliquid-vaults user 0x677d831aef5328190852e24f13c46cac05f984e7 --json
 `;
 
@@ -47,6 +60,23 @@ function parseFlagValue(args: string[], flag: string): string | undefined {
     throw new ValidationError(`Missing value for ${flag}.`);
   }
   return next;
+}
+
+function collectPositionalAddresses(args: string[], startIndex: number): string[] {
+  const valueFlags = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top']);
+  const out: string[] = [];
+  for (let i = startIndex; i < args.length; i += 1) {
+    const token = args[i]!;
+    if (valueFlags.has(token)) {
+      i += 1;
+      continue;
+    }
+    if (token.startsWith('-')) {
+      continue;
+    }
+    out.push(token);
+  }
+  return out;
 }
 
 export async function runCli(args: string[]): Promise<void> {
@@ -92,7 +122,7 @@ export async function runCli(args: string[]): Promise<void> {
   }
 
   if (cmd === 'compare') {
-    const addresses = args.slice(1).filter((a) => !a.startsWith('-'));
+    const addresses = collectPositionalAddresses(args, 1);
     if (addresses.length < 2) {
       throw new ValidationError(
         'Provide at least two valid 0x vault addresses after "compare".',
@@ -104,6 +134,40 @@ export async function runCli(args: string[]): Promise<void> {
     });
     console.log(
       json ? JSON.stringify(reports, null, 2) : formatVaultTable(reports),
+    );
+    return;
+  }
+
+  if (cmd === 'rank') {
+    const addresses = collectPositionalAddresses(args, 1);
+    if (addresses.length < 1) {
+      throw new ValidationError(
+        'Provide at least one valid 0x vault address after "rank".',
+      );
+    }
+    const sortRaw = parseFlagValue(args, '--sort') ?? 'tvl';
+    if (!VALID_SORT_METRICS.has(sortRaw as VaultSortMetric)) {
+      throw new ValidationError(
+        'Invalid --sort metric. Expected one of: tvl, apr, pnl, followers, volume30d.',
+      );
+    }
+    const minTvlRaw = parseFlagValue(args, '--min-tvl');
+    const minTvlUsd = minTvlRaw !== undefined ? Number(minTvlRaw) : undefined;
+    if (minTvlUsd !== undefined && (!Number.isFinite(minTvlUsd) || minTvlUsd < 0)) {
+      throw new ValidationError('--min-tvl must be a non-negative number.');
+    }
+    const reports = await fetchVaultComparison(addresses, {
+      testnet,
+      timeoutMs,
+    });
+    const ranked = rankVaults(reports, {
+      sortBy: sortRaw as VaultSortMetric,
+      onlyOpenDeposits: args.includes('--open-only'),
+      excludeClosed: args.includes('--exclude-closed'),
+      minTvlUsd,
+    });
+    console.log(
+      json ? JSON.stringify(ranked, null, 2) : formatRankedVaults(ranked),
     );
     return;
   }

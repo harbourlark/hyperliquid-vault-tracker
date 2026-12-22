@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
 
-A read-only TypeScript CLI and library for inspecting Hyperliquid vaults: TVL, APR, leader share, parent/child vault breakdowns, period PnL snapshots, top depositors, and wallet vault positions.
+A read-only TypeScript CLI and library for inspecting, ranking, and analysing Hyperliquid vaults: TVL, APR, leader share, parent/child vault breakdowns, period PnL snapshots, equity drawdown, depositor concentration (HHI), top depositors, and wallet vault allocations.
 
 No API keys or private keys are needed. Every query runs through Hyperliquid's public info endpoints via [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) ([Hyperliquid SDK docs](https://docs.siebly.com/hyperliquid/)).
 
@@ -13,6 +13,8 @@ No API keys or private keys are needed. Every query runs through Hyperliquid's p
 
 ```text
 CLI (hyperliquid-vaults) / Library imports
+        |
+        +---> analytics.ts (zero-network drawdown, HHI concentration, ranking, allocation)
         |
         v
 validation.ts (0x address check, dedupe, timeout guard)
@@ -28,8 +30,10 @@ clients.ts (lazy mainnet/testnet RestClient cache)
 
 - **Inspect any vault** (`inspect <vaultAddress>`): view TVL, APR, leader commission, parent/child vault structure, period snapshots (`day`, `week`, `month`, `allTime`), and top depositors.
 - **Break down parent vaults** (`children <parentVaultAddress>`): inspect a parent vault such as HLP and fetch live TVL, APR, and all-time PnL across every child vault in parallel.
-- **Compare vaults side by side** (`compare <addr1> <addr2> [...]`): validate, deduplicate, and rank any set of Hyperliquid vaults by TVL, PnL, and APR.
+- **Compare vaults side by side** (`compare <addr1> <addr2> [...]`): validate, deduplicate, and compare any set of Hyperliquid vaults by TVL, PnL, and APR.
+- **Rank and filter vaults** (`rank <addr1> <addr2> [...]`): sort vaults by `tvl`, `apr`, `pnl`, `followers`, or `volume30d`, with optional `--open-only`, `--exclude-closed`, and `--min-tvl <usd>` filters.
 - **Check a wallet's vault exposure** (`user <walletAddress>`): list vaults led by a wallet and all active vault deposits.
+- **Zero-network analytics subpath** (`hyperliquid-vault-tracker/analytics`): compute peak-to-trough equity drawdown, depositor concentration (top-1/top-5/top-10 shares and HHI), multi-metric vault rankings, and wallet allocation breakdowns on any fetched payload.
 - **Machine-readable output and timeouts**: pass `--json` for scripting/agents, `--timeout <ms>` for bounded requests, and `--testnet` for Hyperliquid testnet.
 
 ## Install
@@ -73,6 +77,12 @@ Compare multiple vaults side by side:
 hyperliquid-vaults compare 0xVaultOne 0xVaultTwo --timeout 10000
 ```
 
+Rank vaults by APR while keeping only open-deposit vaults above $100k TVL:
+
+```bash
+hyperliquid-vaults rank 0xVaultOne 0xVaultTwo --sort apr --open-only --min-tvl 100000
+```
+
 List all vaults a wallet leads or has deposited into:
 
 ```bash
@@ -91,31 +101,50 @@ import {
   fetchVaultComparison,
   fetchVaultReport,
 } from 'hyperliquid-vault-tracker';
+import {
+  computeDepositorConcentration,
+  computeVaultDrawdown,
+  rankVaults,
+  summarisePortfolioAllocation,
+} from 'hyperliquid-vault-tracker/analytics';
 
 const hlp = await fetchVaultReport(HLP_VAULT_ADDRESS, {
-  topFollowers: 5,
+  topFollowers: 10,
   timeoutMs: 10_000,
 });
 
 const breakdown = await fetchChildVaults(HLP_VAULT_ADDRESS);
 
-const ranked = await fetchVaultComparison(
+const compared = await fetchVaultComparison(
   breakdown?.children.slice(0, 3).map((c) => c.vaultAddress) ?? [],
 );
 
+const rankedByApr = rankVaults(compared, {
+  sortBy: 'apr',
+  onlyOpenDeposits: true,
+});
+
+const concentration = hlp
+  ? computeDepositorConcentration(hlp.topFollowers, hlp.totalEquityUsd)
+  : null;
+
 const overview = await fetchUserVaultOverview('0xYourWalletAddress');
+const allocation = summarisePortfolioAllocation(overview);
 ```
 
-## Local development and live smoke check
+`hyperliquid-vault-tracker/analytics` also exports `computeVaultDrawdown(history)` and `analyseVaultDetails(details)` for raw `@siebly/hyperliquid-api` `VaultDetails` responses with zero network calls.
+
+## Local development, tests, and live smoke check
 
 ```bash
 npm install
 npm run typecheck
-npm run build
+npm test
 npm run smoke
 ```
 
-`npm run smoke` runs 5 live read-only checks against Hyperliquid mainnet (no API keys required).
+- `npm test` runs the deterministic zero-network `node:test` unit suite across analytics, formatting, and address validation.
+- `npm run smoke` runs 5 live read-only checks against Hyperliquid mainnet (no API keys required).
 
 ## Security and API key hygiene
 

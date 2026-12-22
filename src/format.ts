@@ -1,3 +1,7 @@
+import type {
+  DepositorConcentration,
+  RankedVaultRow,
+} from './analytics.js';
 import type { UserVaultOverview, VaultReport } from './index.js';
 
 function usd(value: number | string | null | undefined): string {
@@ -100,6 +104,32 @@ export function formatVaultTable(vaults: VaultReport[]): string {
     );
   }
   return lines.join('\n');
+}
+
+export function formatRankedVaults(rows: RankedVaultRow[]): string {
+  if (rows.length === 0) return 'No vaults matched the ranking criteria.';
+  const lines: string[] = [];
+  lines.push(
+    `${pad('#', 3, true)} ${pad('Name', 26)} ${pad('TVL', 16, true)} ${pad('APR', 9, true)} ${pad('All-time PnL', 16, true)} ${pad('Followers', 10, true)} ${pad('Address', 18)}`,
+  );
+  lines.push('-'.repeat(104));
+  for (const r of rows) {
+    lines.push(
+      `${pad(String(r.rank), 3, true)} ${pad(r.name || '(unnamed)', 26)} ${pad(usd(r.tvlUsd), 16, true)} ${pad(pct(r.apr), 9, true)} ${pad(usd(r.allTimePnlUsd), 16, true)} ${pad(String(r.followerCount), 10, true)} ${pad(shortAddr(r.vaultAddress), 18)}`,
+    );
+  }
+  return lines.join('\n');
+}
+
+export function formatDepositorConcentration(
+  summary: DepositorConcentration,
+): string {
+  return [
+    `Depositors: ${summary.positiveDepositorCount} active (${summary.depositorCount} total)`,
+    `Tracked equity: ${usd(summary.totalTrackedEquityUsd)}`,
+    `Top shares: top-1 ${summary.top1SharePct.toFixed(2)}% | top-5 ${summary.top5SharePct.toFixed(2)}% | top-10 ${summary.top10SharePct.toFixed(2)}%`,
+    `HHI: ${summary.hhi.toFixed(2)} (${summary.tier}, effective depositors: ${summary.effectiveDepositors.toFixed(2)})`,
+  ].join('\n');
 }
 
 export function formatUserVaultOverview(overview: UserVaultOverview): string {

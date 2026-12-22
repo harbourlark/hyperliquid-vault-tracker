@@ -1,10 +1,13 @@
 import {
   HLP_VAULT_ADDRESS,
   ValidationError,
+  computeDepositorConcentration,
   fetchChildVaults,
   fetchUserVaultOverview,
   fetchVaultComparison,
   fetchVaultReport,
+  rankVaults,
+  summarisePortfolioAllocation,
 } from './index.js';
 
 async function main(): Promise<void> {
@@ -23,17 +26,24 @@ async function main(): Promise<void> {
   passed += 1;
   console.log('[PASS] validation: rejects malformed 0x address with ValidationError');
 
-  // 2. Live mainnet HLP vault report
+  // 2. Live mainnet HLP vault report + depositor concentration
   const hlp = await fetchVaultReport(HLP_VAULT_ADDRESS, {
-    topFollowers: 3,
+    topFollowers: 10,
     timeoutMs: 15_000,
   });
   if (!hlp || !hlp.name || hlp.periods.length === 0) {
     throw new Error('Failed to fetch HLP vault report');
   }
+  const concentration = computeDepositorConcentration(
+    hlp.topFollowers,
+    hlp.totalEquityUsd,
+  );
+  if (concentration.positiveDepositorCount === 0) {
+    throw new Error('Expected positive depositors in HLP topFollowers');
+  }
   passed += 1;
   console.log(
-    `[PASS] fetchVaultReport(HLP): ${hlp.name} | TVL=${hlp.totalEquityUsd?.toFixed(0)} | followers=${hlp.followerCount}`,
+    `[PASS] fetchVaultReport(HLP): ${hlp.name} | TVL=${hlp.totalEquityUsd?.toFixed(0)} | top1=${concentration.top1SharePct.toFixed(2)}% (${concentration.tier})`,
   );
 
   // 3. Live parent/child vault breakdown
@@ -48,7 +58,7 @@ async function main(): Promise<void> {
     `[PASS] fetchChildVaults(HLP): ${breakdown.children.length} child vaults fetched`,
   );
 
-  // 4. Live comparison with case-insensitive deduplication
+  // 4. Live comparison with case-insensitive deduplication + multi-metric ranking
   const sampleChildren = breakdown.children.slice(0, 2).map((c) => c.vaultAddress);
   const firstChild = sampleChildren[0];
   if (!firstChild) {
@@ -63,21 +73,29 @@ async function main(): Promise<void> {
       `Expected ${sampleChildren.length} deduplicated comparison rows, got ${compared.length}`,
     );
   }
+  const rankedByApr = rankVaults(compared, { sortBy: 'apr' });
+  if (rankedByApr.length !== compared.length || rankedByApr[0]?.rank !== 1) {
+    throw new Error('Unexpected rankVaults output');
+  }
   passed += 1;
   console.log(
-    `[PASS] fetchVaultComparison: deduplicated and sorted ${compared.length} vaults`,
+    `[PASS] fetchVaultComparison + rankVaults: deduplicated and ranked ${rankedByApr.length} vaults by APR`,
   );
 
-  // 5. Live user vault overview on HLP leader
+  // 5. Live user vault overview + portfolio allocation summary on HLP leader
   const overview = await fetchUserVaultOverview(hlp.leader, {
     timeoutMs: 15_000,
   });
   if (overview.user.toLowerCase() !== hlp.leader.toLowerCase()) {
     throw new Error('Unexpected wallet in fetchUserVaultOverview');
   }
+  const allocation = summarisePortfolioAllocation(overview);
+  if (allocation.leadingCount !== overview.leadingVaults.length) {
+    throw new Error('Mismatch in summarisePortfolioAllocation leadingCount');
+  }
   passed += 1;
   console.log(
-    `[PASS] fetchUserVaultOverview: leader leads ${overview.leadingVaults.length} vault(s), ${overview.deposits.length} deposit(s)`,
+    `[PASS] fetchUserVaultOverview + summarisePortfolioAllocation: leader leads ${allocation.leadingCount} vault(s), ${allocation.vaultCount} deposit(s)`,
   );
 
   console.log(`

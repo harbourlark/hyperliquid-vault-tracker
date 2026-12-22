@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 - 2026-12-22
+
+- Added pure zero-network analytics subpath `hyperliquid-vault-tracker/analytics` (also re-exported from root): `computeVaultDrawdown`, `computeDepositorConcentration`, `rankVaults`, `summarisePortfolioAllocation`, and `analyseVaultDetails`.
+- Added `hyperliquid-vaults rank` CLI command with `--sort tvl|apr|pnl|followers|volume30d`, `--open-only`, `--exclude-closed`, and `--min-tvl <usd>` flags, plus `formatRankedVaults` and `formatDepositorConcentration` formatters.
+- Added package `exports` map (`.`, `./analytics`, `./format`, `./package.json`).
+- Added deterministic `node:test` unit test suite (`npm test`) wired into `prepublishOnly` and Node 20/22 GitHub Actions CI, and expanded live mainnet smoke test coverage.
+
 ## 0.1.1 - 2026-12-21
 
 - Added lazy per-network `RestClient` cache (`src/clients.ts`) and `clearClientCache()`.
