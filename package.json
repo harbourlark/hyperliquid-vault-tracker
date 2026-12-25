@@ -52,7 +52,8 @@
     "cli",
     "typescript",
     "nodejs",
-    "siebly"
+    "siebly",
+    "crypto-exchange-api-typescript"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -70,7 +71,8 @@
     "README.md",
     "LICENSE",
     "SECURITY.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "llms.txt"
   ],
   "repository": {
     "type": "git",
