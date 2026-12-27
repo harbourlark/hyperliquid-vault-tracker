@@ -28,20 +28,20 @@ clients.ts (lazy mainnet/testnet RestClient cache)
 
 ## Features
 
-- **Inspect any vault** (`inspect <vaultAddress>`): view TVL, APR, leader commission, parent/child vault structure, period snapshots (`day`, `week`, `month`, `allTime`), and top depositors.
-- **Break down parent vaults** (`children <parentVaultAddress>`): inspect a parent vault such as HLP and fetch live TVL, APR, and all-time PnL across every child vault in parallel.
+- **Inspect any vault** (`inspect <vaultAddress>`): view TVL, APR, leader commission, parent/child vault structure, period snapshots (`day`, `week`, `month`, `allTime`), and top depositors. Add `--user <wallet>` to include that wallet's own vault position.
+- **Break down parent vaults** (`children <parentVaultAddress>`): inspect a parent vault such as HLP and fetch TVL, APR, and all-time PnL across every child vault in parallel.
 - **Compare vaults side by side** (`compare <addr1> <addr2> [...]`): validate, deduplicate, and compare any set of Hyperliquid vaults by TVL, PnL, and APR.
 - **Rank and filter vaults** (`rank <addr1> <addr2> [...]`): sort vaults by `tvl`, `apr`, `pnl`, `followers`, or `volume30d`, with optional `--open-only`, `--exclude-closed`, and `--min-tvl <usd>` filters.
-- **Check a wallet's vault exposure** (`user <walletAddress>`): list vaults led by a wallet and all active vault deposits.
+- **Check a wallet's vault positions** (`user <walletAddress>`): list vaults led by a wallet and its vault deposits.
 - **Zero-network analytics subpath** (`hyperliquid-vault-tracker/analytics`): compute peak-to-trough equity drawdown, depositor concentration (top-1/top-5/top-10 shares and HHI), multi-metric vault rankings, and wallet allocation breakdowns on any fetched payload.
-- **Machine-readable output and timeouts**: pass `--json` for scripting/agents, `--timeout <ms>` for bounded requests, and `--testnet` for Hyperliquid testnet.
+- **Machine-readable output and timeouts**: pass `--json` for scripting and agents, `--timeout <ms>` for bounded requests, and `--testnet` for Hyperliquid testnet.
 
 ## Install
 
 Run straight away with `npx`:
 
 ```bash
-npx hyperliquid-vault-tracker --help
+npx hyperliquid-vault-tracker inspect 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --top 5
 ```
 
 Install globally for the `hyperliquid-vaults` command:
@@ -57,6 +57,8 @@ Install as a TypeScript library:
 npm install hyperliquid-vault-tracker
 ```
 
+Requires Node.js 20 or newer. The package is ESM only.
+
 ## CLI quick start
 
 Inspect the Hyperliquidity Provider (HLP) vault with its top 5 depositors:
@@ -71,27 +73,367 @@ Break down all child vaults under HLP:
 hyperliquid-vaults children 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
 ```
 
-Compare multiple vaults side by side:
+Compare HLP with two of its child vaults:
 
 ```bash
-hyperliquid-vaults compare 0xVaultOne 0xVaultTwo --timeout 10000
+hyperliquid-vaults compare 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 0x010461c14e146ac35fe42271bdc1134ee31c703a 0x469f690213c467c39a23efacfd2816896009d7d8
 ```
 
-Rank vaults by APR while keeping only open-deposit vaults above $100k TVL:
+Rank vaults by the APR value reported by Hyperliquid, keeping only vaults that accept deposits and have at least $1m TVL:
 
 ```bash
-hyperliquid-vaults rank 0xVaultOne 0xVaultTwo --sort apr --open-only --min-tvl 100000
+hyperliquid-vaults rank 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 0x010461c14e146ac35fe42271bdc1134ee31c703a 0x469f690213c467c39a23efacfd2816896009d7d8 0xb0a55f13d22f66e6d495ac98113841b2326e9540 --sort apr --open-only --min-tvl 1000000
 ```
 
 List all vaults a wallet leads or has deposited into:
 
 ```bash
-hyperliquid-vaults user 0xYourWalletAddress --json
+hyperliquid-vaults user 0x677d831aef5328190852e24f13c46cac05f984e7 --json
 ```
 
-Exit codes: `0` on success, `2` on usage or address validation errors, `1` on network or lookup errors.
+A bare vault address is treated as `inspect`, so `hyperliquid-vaults 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303` works too.
 
-## Programmatic usage
+## Command and flag reference
+
+| Command | Description |
+| --- | --- |
+| `inspect <vaultAddress>` | Vault details, period snapshots, and top depositors |
+| `children <parentVaultAddress>` | Parent vault and a table of its child vaults, sorted by TVL |
+| `compare <vaultAddress1> <vaultAddress2> [...]` | Side-by-side table of two or more vaults, sorted by TVL |
+| `rank <vaultAddress1> [...]` | Ranked table of one or more vaults with filters |
+| `user <walletAddress>` | Vaults led by a wallet and its vault deposits |
+| `<vaultAddress>` | Same as `inspect <vaultAddress>` |
+
+| Flag | Applies to | Default | Description |
+| --- | --- | --- | --- |
+| `--top <n>` | `inspect` | `10` | Number of top depositors to list, `0` to `1000`. `0` hides the list |
+| `--user <wallet>` | `inspect` | off | Include the vault position of this wallet (`followerState`) |
+| `--sort <metric>` | `rank` | `tvl` | Sort metric: `tvl`, `apr`, `pnl`, `followers`, or `volume30d` |
+| `--open-only` | `rank` | off | Keep only vaults that currently allow deposits |
+| `--exclude-closed` | `rank` | off | Drop closed vaults |
+| `--min-tvl <usd>` | `rank` | off | Drop vaults whose TVL is below this USD amount |
+| `--timeout <ms>` | all | SDK default (10 s) | Per-request timeout in milliseconds, `1` to `120000` |
+| `--testnet` | all | off | Query Hyperliquid testnet instead of mainnet |
+| `--json` | all | off | Print JSON instead of tables |
+| `--version`, `-v` | | | Print the package version |
+| `--help`, `-h` | | | Show usage |
+
+Flags that take a value accept `--flag value` or `--flag=value`, and flags may appear before or after the addresses. Unknown flags are rejected. No environment variables are read. Addresses are `0x` followed by 40 hex characters and are deduplicated case-insensitively in `compare` and `rank`.
+
+Exit codes: `0` on success, `2` on usage, unknown flag, or address validation errors, `1` on network errors, timeouts, or when no requested vault was found. `compare` and `rank` still print the vaults that were found and list missing addresses on stderr.
+
+## Example output
+
+Example output from public read-only Hyperliquid mainnet endpoints on 27 December 2026, around 16:18 UK. Values change over time.
+
+### Inspect HLP
+
+```bash
+hyperliquid-vaults inspect 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --top 5
+```
+
+```text
+Hyperliquidity Provider (HLP) (0xdfc24b077bc1425ad1dea75bcb6f8158e10df303)
+Description: This community-owned vault provides liquidity to Hyperliquid through multiple market making strategies, performs liquidations, and accrues platform fees.
+Leader: 0xcccccccccccccccccccccccccccccccccccccccc | Leader share: 0.26% | Commission: 0.00%
+TVL: $140,274,751.12 | APR: 7.60% | Followers: 100 | Deposits: open | Status: active
+Structure: parent vault (7 child vaults)
+
+Performance snapshots:
+Period                 Equity                PnL               Volume
+---------------------------------------------------------------------
+day           $140,274,751.12         $15,562.69                $0.00
+week          $140,274,751.12         $88,192.73                $0.00
+month         $140,274,751.12        $817,893.23                $0.00
+allTime       $140,274,751.12    $141,993,080.08                $0.00
+
+Note: Hyperliquid returns at most 100 follower entries per vault, so the follower count and top depositors may be capped.
+
+Top 5 depositors:
+User                         Equity              PnL   Days
+-----------------------------------------------------------
+0x983666...39b6b9     $3,098,410.57      $299,126.79    334
+0xfbad3f...19dfb1     $2,745,572.21      $567,980.43    674
+0xd7de50...8c9a66     $2,589,504.86          $832.49      2
+0xd9b0a1...ba400e     $2,579,505.84       $96,485.25    571
+0xfcecc2...a510ed     $2,348,461.15       $54,664.78     55
+```
+
+The HLP parent vault reports `0.00` volume because trading volume is recorded on its child vaults. With `--user <wallet>`, a `Queried user (...)` line shows that wallet's equity, PnL, all-time PnL, and days following.
+
+### Child vault of HLP
+
+```bash
+hyperliquid-vaults inspect 0x010461c14e146ac35fe42271bdc1134ee31c703a --top 3
+```
+
+```text
+HLP Strategy A (0x010461c14e146ac35fe42271bdc1134ee31c703a)
+Description: A component market making strategy included in the HLP vault.
+Leader: 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 | Leader share: 100.00% | Commission: 0.00%
+TVL: $3,256,983.46 | APR: 27.26% | Followers: 1 | Deposits: open | Status: active
+Structure: child vault (leader: 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303)
+
+Performance snapshots:
+Period                 Equity                PnL               Volume
+---------------------------------------------------------------------
+day             $3,256,983.46         -$3,467.11        $2,066,364.12
+week            $3,256,983.46        -$16,618.28       $17,203,136.79
+month           $3,256,983.46        $114,433.49      $170,935,435.22
+allTime         $3,256,983.46      $4,447,416.98  $194,345,046,780.59
+
+Top 1 depositor:
+User                         Equity              PnL   Days
+-----------------------------------------------------------
+Leader                $3,256,983.46      -$49,716.99   1332
+```
+
+For HLP child vaults the leader is the HLP parent vault address, and the only follower entry is labelled `Leader`.
+
+### Child vaults of HLP
+
+```bash
+hyperliquid-vaults children 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+```
+
+```text
+Hyperliquidity Provider (HLP) (0xdfc24b077bc1425ad1dea75bcb6f8158e10df303) - 7 child vault(s)
+
+Name                                        TVL     All-time PnL       APR Address           
+---------------------------------------------------------------------------------------------
+HLP Strategy X                   $93,158,886.11    $1,146,865.16     2.55% 0x469f69...09d7d8 
+HLP Liquidator 2                 $30,000,000.00   $33,884,989.44    42.74% 0xb0a55f...6e9540 
+HLP Strategy A                    $3,256,964.68    $4,447,398.20    27.24% 0x010461...1c703a 
+HLP Strategy B                    $3,023,537.01   -$4,773,548.06    -2.64% 0x31ca83...fb974b 
+HLP Liquidator                    $1,000,000.40   $43,519,750.24     2.29% 0x2e3d94...a8dd14 
+HLP Liquidator 3                  $1,000,000.00   -$1,955,609.13   -47.34% 0x5e177e...21cb70 
+HLP Liquidator 4                    $999,996.72      $841,695.78     1.91% 0x2ed5c4...b68308 
+```
+
+Running `children` on a vault that is not a parent prints a note instead of a table:
+
+```text
+HLP Strategy A (0x010461c14e146ac35fe42271bdc1134ee31c703a) - 0 child vault(s)
+
+HLP Strategy A is a child vault, not a parent vault.
+```
+
+### Compare and rank
+
+```bash
+hyperliquid-vaults compare 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 0x010461c14e146ac35fe42271bdc1134ee31c703a 0x469f690213c467c39a23efacfd2816896009d7d8
+```
+
+```text
+Name                                        TVL     All-time PnL       APR Address           
+---------------------------------------------------------------------------------------------
+Hyperliquidity Provider (HLP)   $140,274,747.23  $141,993,076.19     7.60% 0xdfc24b...0df303 
+HLP Strategy X                   $93,158,886.32    $1,146,865.37     2.55% 0x469f69...09d7d8 
+HLP Strategy A                    $3,256,983.46    $4,447,416.98    27.26% 0x010461...1c703a 
+```
+
+```bash
+hyperliquid-vaults rank 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 0x010461c14e146ac35fe42271bdc1134ee31c703a 0x469f690213c467c39a23efacfd2816896009d7d8 0xb0a55f13d22f66e6d495ac98113841b2326e9540 --sort apr
+```
+
+```text
+  # Name                                    TVL       APR     All-time PnL  Followers Address           
+--------------------------------------------------------------------------------------------------------
+  1 HLP Liquidator 2             $30,000,000.00    42.74%   $33,884,989.44          1 0xb0a55f...6e9540 
+  2 HLP Strategy A                $3,256,983.46    27.26%    $4,447,416.98          1 0x010461...1c703a 
+  3 Hyperliquidity Provider (H  $140,274,747.33     7.60%  $141,993,076.29        100 0xdfc24b...0df303 
+  4 HLP Strategy X               $93,158,886.40     2.55%    $1,146,865.45          1 0x469f69...09d7d8 
+```
+
+### Wallet vault positions
+
+```bash
+hyperliquid-vaults user 0x677d831aef5328190852e24f13c46cac05f984e7
+```
+
+```text
+Wallet: 0x677d831aef5328190852e24f13c46cac05f984e7
+Total vault equity: $4,712.62 across 1 vault(s)
+
+Vault deposits:
+Vault Address                                            Equity
+---------------------------------------------------------------
+0x63c621a33714ec48660e32f2374895c8026a3a00            $4,712.62
+```
+
+The HLP parent vault address leads its child vaults:
+
+```bash
+hyperliquid-vaults user 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+```
+
+```text
+Wallet: 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+Total vault equity: $132,439,379.28 across 7 vault(s)
+
+Leading vaults:
+  - HLP Strategy A (0x010461c14e146ac35fe42271bdc1134ee31c703a)
+  - HLP Liquidator (0x2e3d94f0562703b25c83308a05046ddaf9a8dd14)
+  - HLP Liquidator 4 (0x2ed5c4484ea3ff8b57d5f2fb152a40d9f2b68308)
+  - HLP Strategy B (0x31ca8395cf837de08b24da3f660e77761dfb974b)
+  - HLP Strategy X (0x469f690213c467c39a23efacfd2816896009d7d8)
+  - HLP Liquidator 3 (0x5e177e5e39c0f4e421f5865a6d8beed8d921cb70)
+  - HLP Liquidator 2 (0xb0a55f13d22f66e6d495ac98113841b2326e9540)
+
+Vault deposits:
+Vault Address                                            Equity
+---------------------------------------------------------------
+0x469f690213c467c39a23efacfd2816896009d7d8       $93,158,886.57
+0xb0a55f13d22f66e6d495ac98113841b2326e9540       $30,000,000.00
+0x010461c14e146ac35fe42271bdc1134ee31c703a        $3,257,107.43
+0x31ca8395cf837de08b24da3f660e77761dfb974b        $3,023,388.15
+0x2e3d94f0562703b25c83308a05046ddaf9a8dd14        $1,000,000.40
+0x5e177e5e39c0f4e421f5865a6d8beed8d921cb70        $1,000,000.00
+0x2ed5c4484ea3ff8b57d5f2fb152a40d9f2b68308          $999,996.72
+```
+
+### JSON
+
+```bash
+hyperliquid-vaults inspect 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --json --top 2
+```
+
+```json
+{
+  "vaultAddress": "0xdfc24b077bc1425ad1dea75bcb6f8158e10df303",
+  "name": "Hyperliquidity Provider (HLP)",
+  "description": "This community-owned vault provides liquidity to Hyperliquid through multiple market making strategies, performs liquidations, and accrues platform fees.",
+  "leader": "0xcccccccccccccccccccccccccccccccccccccccc",
+  "apr": 0.07603062082986663,
+  "leaderFraction": 0.0026409955105063695,
+  "leaderCommission": 0,
+  "allowDeposits": true,
+  "isClosed": false,
+  "relationshipType": "parent",
+  "childAddresses": [
+    "0x010461c14e146ac35fe42271bdc1134ee31c703a",
+    "0x2e3d94f0562703b25c83308a05046ddaf9a8dd14",
+    "0x2ed5c4484ea3ff8b57d5f2fb152a40d9f2b68308",
+    "0x31ca8395cf837de08b24da3f660e77761dfb974b",
+    "0x469f690213c467c39a23efacfd2816896009d7d8",
+    "0x5e177e5e39c0f4e421f5865a6d8beed8d921cb70",
+    "0xb0a55f13d22f66e6d495ac98113841b2326e9540"
+  ],
+  "totalEquityUsd": 140274741.757804,
+  "allTimePnlUsd": 141993070.717804,
+  "followerCount": 100,
+  "topFollowers": [
+    {
+      "user": "0x9836665bba177a1136453740056d9ac3d939b6b9",
+      "vaultEquity": "3098410.359450127",
+      "pnl": "299126.5836061272",
+      "allTimePnl": "313349.0094501269",
+      "daysFollowing": 334,
+      "vaultEntryTime": 1769530248043,
+      "lockupUntil": 1769875848043
+    },
+    {
+      "user": "0xfbad3f9bafd0b924c1649c068fe1d6873319dfb1",
+      "vaultEquity": "2745572.0243369574",
+      "pnl": "567980.2483349573",
+      "allTimePnl": "976826.2443319573",
+      "daysFollowing": 674,
+      "vaultEntryTime": 1740147082363,
+      "lockupUntil": 1777359868047
+    }
+  ],
+  "followerState": null,
+  "periods": [
+    { "period": "day", "volumeUsd": 0, "latestEquityUsd": 140274741.757804, "latestPnlUsd": 15553.335897 },
+    { "period": "allTime", "volumeUsd": 0, "latestEquityUsd": 140274741.757804, "latestPnlUsd": 141993070.717804 }
+  ]
+}
+```
+
+The `periods` array is shortened here; the full output also includes `week`, `month`, `perpDay`, `perpWeek`, `perpMonth`, and `perpAllTime`.
+
+### Invalid or unknown addresses
+
+```bash
+hyperliquid-vaults inspect 0x123
+```
+
+```text
+Error: Invalid vault address "0x123": expected 0x followed by 40 hex characters.
+```
+
+```bash
+hyperliquid-vaults inspect 0x0000000000000000000000000000000000000001
+```
+
+```text
+Vault not found: 0x0000000000000000000000000000000000000001
+```
+
+## Output fields
+
+### Vault report (`inspect`, and each row of `compare` and `children --json`)
+
+| Field | Meaning |
+| --- | --- |
+| `vaultAddress`, `name`, `description` | Vault address, name, and description as reported by Hyperliquid |
+| `leader` | Leader address. For HLP child vaults this is the HLP parent vault address |
+| `apr` | APR value reported by Hyperliquid, as a fraction (`0.076` is shown as `7.60%`) |
+| `leaderFraction` | Share of vault equity held by the leader, as a fraction |
+| `leaderCommission` | Leader commission rate, as a fraction |
+| `allowDeposits` | Whether the vault currently accepts deposits (`Deposits: open` or `closed`) |
+| `isClosed` | Whether the vault is closed (`Status: closed` or `active`) |
+| `relationshipType` | `parent`, `child`, or `normal` |
+| `childAddresses` | Child vault addresses for a parent vault, otherwise empty |
+| `totalEquityUsd` | TVL: latest equity in the `allTime` account value history |
+| `allTimePnlUsd` | Latest value in the `allTime` PnL history |
+| `followerCount` | Number of follower entries returned by Hyperliquid, including the `Leader` entry. Capped at 100 |
+| `topFollowers` | Follower entries sorted by `vaultEquity`, limited by `--top` / `topFollowers` |
+| `followerState` | The `--user` wallet's own follower entry, or `null` when `--user` is not set or the wallet has no position |
+| `periods` | One entry per portfolio period: `period`, `volumeUsd` (period volume), `latestEquityUsd`, and `latestPnlUsd` (latest points of the period histories) |
+
+Follower entries contain `user` (a wallet address, or `Leader`), `vaultEquity`, `pnl`, `allTimePnl`, `daysFollowing`, `vaultEntryTime`, and `lockupUntil` (milliseconds).
+
+### Ranked rows (`rank`)
+
+| Field | Meaning |
+| --- | --- |
+| `rank` | Position after filtering and sorting, starting at 1 |
+| `tvlUsd` | Same as `totalEquityUsd` |
+| `apr` | APR value reported by Hyperliquid, as a fraction |
+| `allTimePnlUsd` | Latest all-time PnL |
+| `volume30dUsd` | Volume reported for the `month` period |
+| `followerCount` | Follower entries returned, capped at 100 |
+
+Ties are broken by TVL, then by vault address.
+
+### Wallet overview (`user`)
+
+| Field | Meaning |
+| --- | --- |
+| `user` | Queried wallet address |
+| `leadingVaults` | Vaults led by the wallet (`address`, `name`) |
+| `deposits` | Vault deposits sorted by `equity`, with `vaultAddress`, `equity`, and `lockedUntilTimestamp` (withdrawal unlock time in milliseconds) |
+| `totalDepositedUsd` | Sum of `equity` across `deposits` |
+
+### Analytics subpath
+
+| Function | Output |
+| --- | --- |
+| `computeVaultDrawdown(history)` | Peak-to-trough and current drawdown of an account value history, in USD and percent, with peak and trough timestamps |
+| `computeDepositorConcentration(followers, totalEquityUsd?)` | Top-1, top-5, and top-10 depositor shares, HHI (0 to 10000), effective depositors, and a tier: `dispersed` (HHI below 1500), `moderate` (1500 to below 2500), `concentrated` (2500 or more) |
+| `rankVaults(reports, options)` | Ranked rows, same as the `rank` command |
+| `summarisePortfolioAllocation(overview)` | Per-vault share of a wallet's vault equity |
+| `analyseVaultDetails(details, period?)` | Drawdown and depositor concentration for a raw `VaultDetails` response |
+
+## Vault addresses and parent/child structure
+
+- HLP (Hyperliquidity Provider) is `0xdfc24b077bc1425ad1dea75bcb6f8158e10df303`, exported as `HLP_VAULT_ADDRESS`. It is a parent vault with child strategy and liquidator vaults.
+- `children` reads the child addresses from the parent vault details and fetches each child vault. Child vaults report `relationshipType: "child"`, and their leader is the parent vault.
+- This tool works with vault addresses you provide. It does not list every vault on Hyperliquid.
+- This tool does not read vault positions or orders, so coin names such as spot `@index` pairs do not appear in its output.
+
+## Library usage
 
 ```ts
 import {
@@ -132,7 +474,18 @@ const overview = await fetchUserVaultOverview('0xYourWalletAddress');
 const allocation = summarisePortfolioAllocation(overview);
 ```
 
-`hyperliquid-vault-tracker/analytics` also exports `computeVaultDrawdown(history)` and `analyseVaultDetails(details)` for raw `@siebly/hyperliquid-api` `VaultDetails` responses with zero network calls.
+`hyperliquid-vault-tracker/analytics` also exports `computeVaultDrawdown(history)` and `analyseVaultDetails(details)` for raw `@siebly/hyperliquid-api` `VaultDetails` responses with zero network calls. `hyperliquid-vault-tracker/format` exports the table formatters used by the CLI.
+
+### Library options
+
+| Function | Options |
+| --- | --- |
+| `fetchVaultReport(vaultAddress, options)` | `testnet`, `timeoutMs`, `user` (wallet whose `followerState` is included), `topFollowers` (`0` to `1000`, default `10`). Returns `null` if the address is not a vault |
+| `fetchVaultComparison(vaultAddresses, options)` | `testnet`, `timeoutMs`. Deduplicates addresses and drops addresses that are not vaults |
+| `fetchChildVaults(parentVaultAddress, options)` | `testnet`, `timeoutMs`. Returns `{ parent, children }`, or `null` if the parent is not found |
+| `fetchUserVaultOverview(walletAddress, options)` | `testnet`, `timeoutMs` |
+
+Invalid addresses, `topFollowers`, or `timeoutMs` values throw `ValidationError`.
 
 ## Local development, tests, and live smoke check
 
@@ -146,13 +499,39 @@ npm run smoke
 - `npm test` runs the deterministic zero-network `node:test` unit suite across analytics, formatting, and address validation.
 - `npm run smoke` runs 5 live read-only checks against Hyperliquid mainnet (no API keys required).
 
+## Troubleshooting and FAQ
+
+| Symptom | Fix |
+| --- | --- |
+| `Invalid vault address "..."` | Addresses are `0x` followed by 40 hex characters. Names, ENS names, and truncated addresses are not accepted |
+| `Unknown command "..."` | Use `inspect`, `children`, `compare`, `rank`, or `user`, or pass a bare vault address |
+| `Unknown flag "..."` | Check the flag reference above. Flags are case-sensitive |
+| `Missing value for --timeout.` | Pass a value, for example `--timeout 30000` or `--timeout=30000` |
+| `Vault not found: 0x...` | The address is well formed but Hyperliquid returned no vault details for it. Check that it is a vault address, and that `--testnet` matches the network where the vault exists |
+| `topFollowers must be an integer between 0 and 1000.` | `--top` needs a whole number from 0 to 1000 |
+| `timeoutMs must be a finite number between 1 and 120000.` | `--timeout` is in milliseconds |
+| `... timed out after ...ms` | A request took longer than the timeout. Retry, or raise `--timeout` |
+| `Followers: 100` for a large vault | Hyperliquid returns at most 100 follower entries per vault, so the count and top depositors can be capped |
+| Volume is `$0.00` for HLP | The HLP parent vault reports no volume; its child vaults report the trading volume |
+| `rank --sort volume30d` puts HLP low | Same reason: the parent vault's `month` volume is 0 |
+| `compare` needs at least two addresses | Use `inspect` for a single vault, or `rank` to sort one or more vaults |
+| `ERR_REQUIRE_ESM` | The package is ESM only. Use `import`, or `await import('hyperliquid-vault-tracker')` from CommonJS |
+
+**Does it need an API key or wallet?** No. It only reads public vault and account data.
+
+**Can it deposit into, withdraw from, or trade for a vault?** No. It is strictly read-only.
+
+**Can it list all vaults?** No. Pass the vault addresses you want to inspect, compare, or rank.
+
+**Does `--json` change the data?** No. It prints the same report as JSON, with full addresses and unrounded numbers.
+
 ## Security and API key hygiene
 
-This package is strictly read-only and never asks for private keys, API wallets, or exchange credentials. If you extend it with authenticated signing or order workflows using [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) or other Siebly SDKs:
-
-- Use a dedicated Hyperliquid API wallet (agent wallet) rather than your main account private key.
-- For centralised exchange API keys, always enforce strict IP whitelists and grant only the minimum permissions required (never enable withdrawals on bot keys).
-- Never commit secrets to git; load credentials from environment variables or a secret manager.
+- Reading vaults and wallet vault positions uses public read-only endpoints and needs no API keys, private keys, or signatures. This package never asks for, stores, or transmits keys.
+- If you extend it with authenticated signing, vault transfers, or order workflows using [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) or other Siebly SDKs, test on testnet first (`--testnet`).
+- On Hyperliquid, use a dedicated approved **API wallet** (agent wallet) rather than your main wallet private key, and keep keys in environment variables or a secret manager, never in source control.
+- Grant only the **minimum permissions** required, and never grant **withdrawal permission** to a key or wallet used by a bot or monitoring tool.
+- On centralised exchanges, always enforce **strict IP whitelists** on API keys and grant only the minimum permissions required.
 
 See [SECURITY.md](./SECURITY.md) for reporting vulnerabilities.
 

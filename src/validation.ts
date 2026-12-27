@@ -1,3 +1,4 @@
+import { MAX_TIMEOUT_MS } from './clients.js';
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 
 export class ValidationError extends Error {
@@ -58,9 +59,9 @@ export function validateTimeoutMs(
   value: number | undefined,
 ): number | undefined {
   if (value === undefined) return undefined;
-  if (!Number.isFinite(value) || value <= 0 || value > 120_000) {
+  if (!Number.isFinite(value) || value <= 0 || value > MAX_TIMEOUT_MS) {
     throw new ValidationError(
-      'timeoutMs must be a finite number between 1 and 120000.',
+      `timeoutMs must be a finite number between 1 and ${MAX_TIMEOUT_MS}.`,
     );
   }
   return Math.floor(value);

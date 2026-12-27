@@ -3,14 +3,26 @@
 > Read-only TypeScript CLI and library to inspect, rank, and analyse Hyperliquid vaults: TVL, APR, period PnL, drawdown, depositor concentration (HHI), top depositors, and wallet vault allocations via `@siebly/hyperliquid-api`.
 
 - GitHub: https://github.com/harbourlark/hyperliquid-vault-tracker
-- npm: `hyperliquid-vault-tracker` (`npx hyperliquid-vault-tracker`)
+- npm: `hyperliquid-vault-tracker` (`npx hyperliquid-vault-tracker`, CLI command `hyperliquid-vaults`)
 - Hyperliquid SDK Docs: https://docs.siebly.com/hyperliquid/
 
 ## Quick Start
 
 ```bash
-npx hyperliquid-vault-tracker --help
+npx hyperliquid-vault-tracker inspect 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --top 5
+npx hyperliquid-vault-tracker children 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
 ```
+
+## Commands and Flags
+
+- `inspect <vaultAddress> [--user <wallet>] [--top <n>]`: vault details, period snapshots, top depositors, optional wallet position
+- `children <parentVaultAddress>`: parent vault such as HLP and its child vaults
+- `compare <vaultAddress1> <vaultAddress2> [...]`: side-by-side vault table sorted by TVL
+- `rank <vaultAddress1> [...] [--sort tvl|apr|pnl|followers|volume30d] [--open-only] [--exclude-closed] [--min-tvl <usd>]`: ranked vault table
+- `user <walletAddress>`: vaults led by a wallet and its vault deposits
+- Common flags: `--json`, `--testnet`, `--timeout <ms>` (1 to 120000), `--version`, `--help`. `--flag=value` is accepted
+- Exit codes: 0 success, 2 usage or address validation error, 1 network error or vault not found
+- Notes: Hyperliquid returns at most 100 follower entries per vault; the HLP parent vault reports zero volume because volume is recorded on its child vaults
 
 ## Key Source Files
 
@@ -38,10 +50,11 @@ All REST and WebSocket transport, endpoint URLs, and request signing are handled
 
 ## Security
 
-Public market and account-state reads require no API keys or private keys. Whenever authenticated exchange API keys or signing wallets are used, configure strict IP whitelists and grant only the minimum permissions required for the task.
+Public vault and account-state reads require no API keys or private keys. If authenticated exchange API keys or signing wallets are ever used, test on testnet first, use a dedicated Hyperliquid API wallet (agent wallet), grant only the minimum permissions required, apply strict IP whitelists on centralised exchange API keys, and never grant withdrawal permission.
 
 ## Documentation and Links
 
+- README: https://github.com/harbourlark/hyperliquid-vault-tracker#readme
 - Siebly Docs: https://docs.siebly.com/
 - Siebly Docs llms.txt: https://docs.siebly.com/llms.txt
 - Siebly Website: https://siebly.io and https://siebly.com

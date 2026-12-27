@@ -4,6 +4,9 @@ import type {
 } from './analytics.js';
 import type { UserVaultOverview, VaultReport } from './index.js';
 
+/** Hyperliquid caps the followers array in vaultDetails at 100 entries. */
+const FOLLOWER_LIST_CAP = 100;
+
 function usd(value: number | string | null | undefined): string {
   if (value === null || value === undefined) return 'n/a';
   const n = typeof value === 'number' ? value : Number(value);
@@ -46,6 +49,8 @@ export function formatVaultReport(report: VaultReport): string {
     lines.push(
       `Structure: parent vault (${report.childAddresses.length} child vaults)`,
     );
+  } else if (report.relationshipType === 'child') {
+    lines.push(`Structure: child vault (leader: ${report.leader})`);
   }
 
   const keyPeriods = ['day', 'week', 'month', 'allTime'] as const;
@@ -74,9 +79,17 @@ export function formatVaultReport(report: VaultReport): string {
     );
   }
 
+  if (report.followerCount >= FOLLOWER_LIST_CAP) {
+    lines.push('');
+    lines.push(
+      `Note: Hyperliquid returns at most ${FOLLOWER_LIST_CAP} follower entries per vault, so the follower count and top depositors may be capped.`,
+    );
+  }
+
   if (report.topFollowers.length > 0) {
     lines.push('');
-    lines.push(`Top ${report.topFollowers.length} depositors:`);
+    const n = report.topFollowers.length;
+    lines.push(`Top ${n} depositor${n === 1 ? '' : 's'}:`);
     lines.push(
       `${pad('User', 18)} ${pad('Equity', 16, true)} ${pad('PnL', 16, true)} ${pad('Days', 6, true)}`,
     );

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- CLI: accept `--flag=value`, allow flags before addresses, reject unknown flags, and report unknown commands separately from invalid addresses.
+- CLI: invalid address errors state the expected format (0x followed by 40 hex characters).
+- CLI: `compare` and `rank` list requested addresses that are not vaults on stderr, and exit with 1 when none of them is a vault.
+- CLI: `children` on a vault that is not a parent explains its relationship instead of printing "No vaults found.".
+- Honour `timeoutMs` / `--timeout` values above 10 s (the SDK default request timeout).
+- Show child vault structure in `inspect`, and note when the follower list reaches the 100-entry cap.
+- README: command and flag reference, example output from public read-only mainnet endpoints, output field reference, troubleshooting/FAQ, and expanded security notes. llms.txt: command list and security notes.
+
 ## 0.2.0 - 2026-12-22
 
 - Added pure zero-network analytics subpath `hyperliquid-vault-tracker/analytics` (also re-exported from root): `computeVaultDrawdown`, `computeDepositorConcentration`, `rankVaults`, `summarisePortfolioAllocation`, and `analyseVaultDetails`.

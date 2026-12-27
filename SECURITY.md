@@ -8,8 +8,10 @@
 
 If you build on this code to add authenticated account actions or order placement:
 
-- On Hyperliquid, use a dedicated API wallet (agent wallet) with no withdrawal rights rather than your main wallet key.
-- On centralised exchanges, enforce strict IP whitelists and grant only the minimum API key permissions required for your workload.
+- Test on Hyperliquid testnet first.
+- On Hyperliquid, use a dedicated API wallet (agent wallet) rather than your main wallet key, and never grant withdrawal permission.
+- Grant only the minimum permissions required for your workload.
+- On centralised exchanges, enforce strict IP whitelists and grant only the minimum API key permissions required.
 - Store credentials in environment variables or a secret manager, never in source files.
 
 ## Reporting a vulnerability
