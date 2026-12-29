@@ -1,5 +1,16 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { accessSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  VAULT_HISTORY_PERIODS,
+  fetchVaultFlows,
+  fetchVaultHistory,
+} from './history.js';
+import {
+  formatVaultFlows,
+  formatVaultFlowsCsv,
+  formatVaultHistory,
+  formatVaultHistoryCsv,
+} from './history-format.js';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
@@ -31,10 +42,15 @@ const VALID_SORT_METRICS = new Set<VaultSortMetric>([
   'volume30d',
 ]);
 
-const VALUE_FLAGS = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top']);
+const VALUE_FLAGS = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top',
+  '--days', '--start', '--end', '--vault', '--type', '--max-pages', '--period', '--output']);
+const HISTORY_FLAGS = new Set(['--days', '--start', '--end', '--wallet', '--vault',
+  '--type', '--max-pages', '--period', '--output', '--csv']);
 const BOOLEAN_FLAGS = new Set([
   '--testnet',
   '--json',
+  '--csv',
+  '--wallet',
   '--open-only',
   '--exclude-closed',
   '--help',
@@ -42,7 +58,7 @@ const BOOLEAN_FLAGS = new Set([
   '--version',
   '-v',
 ]);
-const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user']);
+const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history']);
 
 const HELP = `${pkg.name} v${pkg.version}
 
@@ -56,6 +72,8 @@ Usage:
   hyperliquid-vaults compare <vaultAddress1> <vaultAddress2> [...] [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults rank <vaultAddress1> <vaultAddress2> [...] [--sort tvl|apr|pnl|followers|volume30d] [--open-only] [--exclude-closed] [--min-tvl <usd>] [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults user <walletAddress> [--timeout <ms>] [--testnet] [--json]
+  hyperliquid-vaults flows <address> [--wallet [--vault <vaultAddress>]] [--days <n> | --start <time>] [--end <time>] [--type deposit|withdrawal|distribution] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
+  hyperliquid-vaults history <vaultAddress> [--period day|week|month|allTime|perpDay|perpWeek|perpMonth|perpAllTime] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults --version | -v
   hyperliquid-vaults --help | -h
 
@@ -67,6 +85,8 @@ Examples:
   hyperliquid-vaults children 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
   hyperliquid-vaults rank 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 0x010461c14e146ac35fe42271bdc1134ee31c703a --sort apr
   hyperliquid-vaults user 0x677d831aef5328190852e24f13c46cac05f984e7 --json
+  hyperliquid-vaults flows 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --days 30 --csv
+  hyperliquid-vaults history 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --period week
 `;
 
 /** Split "--flag=value" tokens into "--flag" and "value". */
@@ -184,6 +204,106 @@ export async function runCli(rawArgs: string[]): Promise<void> {
     throw new ValidationError(
       `Unknown command "${first}". Run with --help for usage.`,
     );
+  }
+
+  if (cmd !== 'flows' && cmd !== 'history') {
+    for (let i = 0; i < args.length; i += 1) {
+      const flag = args[i]!;
+      if (HISTORY_FLAGS.has(flag)) throw new ValidationError(flag + ' does not apply to ' + cmd + '.');
+      if (VALUE_FLAGS.has(flag)) i += 1;
+    }
+  }
+
+  if (cmd === 'flows' || cmd === 'history') {
+    const address = requireAddress(rest[0], cmd === 'flows' && args.includes('--wallet') ? 'wallet address' : 'vault address');
+    if (rest.length > 1) {
+      throw new ValidationError(cmd + ' accepts one address.');
+    }
+    if (json && args.includes('--csv')) {
+      throw new ValidationError('Use either --json or --csv, not both.');
+    }
+    const csv = args.includes('--csv');
+    const flowOnly = ['--days', '--start', '--end', '--wallet', '--vault', '--type', '--max-pages'];
+    const unsupported = cmd === 'history' ? flowOnly : ['--period'];
+    for (const flag of [...unsupported, '--sort', '--min-tvl', '--user', '--open-only', '--exclude-closed']) {
+      if (args.includes(flag)) throw new ValidationError(flag + ' does not apply to ' + cmd + '.');
+    }
+    const topRaw = parseFlagValue(args, '--top');
+    const limit = topRaw === undefined ? 20 : Number(topRaw);
+    if (!Number.isInteger(limit) || limit < 0 || limit > 1000) {
+      throw new ValidationError('--top must be an integer between 0 and 1000.');
+    }
+    const output = parseFlagValue(args, '--output');
+    if (output !== undefined) {
+      try {
+        accessSync(output);
+        throw new ValidationError('Output file already exists: ' + output);
+      } catch (error) {
+        if (error instanceof ValidationError) throw error;
+        if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
+      }
+    }
+
+    let content: string;
+    if (cmd === 'flows') {
+      const daysRaw = parseFlagValue(args, '--days');
+      const maxPagesRaw = parseFlagValue(args, '--max-pages');
+      const type = parseFlagValue(args, '--type');
+      if (type !== undefined && type !== 'deposit' && type !== 'withdrawal' && type !== 'distribution') {
+        throw new ValidationError('Invalid --type. Expected deposit, withdrawal or distribution.');
+      }
+      const wallet = args.includes('--wallet');
+      const result = await fetchVaultFlows(address, {
+        testnet,
+        timeoutMs,
+        scope: wallet ? 'wallet' : 'vault',
+        vaultAddress: parseFlagValue(args, '--vault'),
+        days: daysRaw === undefined ? undefined : Number(daysRaw),
+        start: parseFlagValue(args, '--start'),
+        end: parseFlagValue(args, '--end'),
+        type,
+        maxPages: maxPagesRaw === undefined ? undefined : Number(maxPagesRaw),
+      });
+      if (!result) {
+        console.error('Vault not found: ' + address);
+        process.exitCode = 1;
+        return;
+      }
+      content = csv
+        ? formatVaultFlowsCsv(result)
+        : json || output !== undefined
+          ? JSON.stringify(result, null, 2) + '\n'
+          : formatVaultFlows(result, limit);
+      if (!result.complete && (csv || output !== undefined)) {
+        for (const warning of result.warnings) console.error('Warning: incomplete data. ' + warning);
+      }
+    } else {
+      const periodRaw = parseFlagValue(args, '--period') ?? 'month';
+      const period = VAULT_HISTORY_PERIODS.find((p) => p === periodRaw);
+      if (!period) {
+        throw new ValidationError('Invalid --period. Expected one of: ' + VAULT_HISTORY_PERIODS.join(', ') + '.');
+      }
+      const result = await fetchVaultHistory(address, { testnet, timeoutMs, period });
+      if (!result) {
+        console.error('Vault or history period not found: ' + address + ' (' + period + ')');
+        process.exitCode = 1;
+        return;
+      }
+      content = csv
+        ? formatVaultHistoryCsv(result)
+        : json || output !== undefined
+          ? JSON.stringify(result, null, 2) + '\n'
+          : formatVaultHistory(result, limit);
+    }
+    if (output !== undefined) {
+      writeFileSync(output, content.endsWith('\n') ? content : content + '\n', { flag: 'wx' });
+      console.error('Wrote ' + output);
+    } else if (csv || json) {
+      process.stdout.write(content.endsWith('\n') ? content : content + '\n');
+    } else {
+      console.log(content);
+    }
+    return;
   }
 
   if (cmd === 'children') {

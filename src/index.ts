@@ -239,6 +239,23 @@ export {
   summarisePortfolioAllocation,
 };
 
+export {
+  analyseVaultHistory,
+  fetchVaultFlows,
+  fetchVaultHistory,
+  parseHistoryTime,
+} from './history.js';
+export type {
+  VaultFlowEntry,
+  VaultFlowOptions,
+  VaultFlowTotals,
+  VaultFlowType,
+  VaultFlows,
+  VaultHistory,
+  VaultHistoryPoint,
+  VaultHistoryTime,
+} from './history.js';
+
 export type {
   ConcentrationTier,
   DepositorConcentration,

@@ -19,6 +19,8 @@ npx hyperliquid-vault-tracker children 0xdfc24b077bc1425ad1dea75bcb6f8158e10df30
 - `children <parentVaultAddress>`: parent vault such as HLP and its child vaults
 - `compare <vaultAddress1> <vaultAddress2> [...]`: side-by-side vault table sorted by TVL
 - `rank <vaultAddress1> [...] [--sort tvl|apr|pnl|followers|volume30d] [--open-only] [--exclude-closed] [--min-tvl <usd>]`: ranked vault table
+- `flows <address> [--wallet [--vault <vaultAddress>]] [--days <n> | --start <time>] [--end <time>] [--type deposit|withdrawal|distribution] [--max-pages <n>] [--top <n>] [--csv] [--output <file>]`: paginated vault deposits, withdrawals and distributions with daily UTC and per-vault totals. Library: `fetchVaultFlows`
+- `history <vaultAddress> [--period day|week|month|allTime|perpDay|perpWeek|perpMonth|perpAllTime] [--top <n>] [--csv] [--output <file>]`: equity and PnL samples, implied net capital flow and drawdown. Library: `fetchVaultHistory`, `analyseVaultHistory`
 - `user <walletAddress>`: vaults led by a wallet and its vault deposits
 - Common flags: `--json`, `--testnet`, `--timeout <ms>` (1 to 120000), `--version`, `--help`. `--flag=value` is accepted
 - Exit codes: 0 success, 2 usage or address validation error, 1 network error or vault not found
@@ -28,6 +30,8 @@ npx hyperliquid-vault-tracker children 0xdfc24b077bc1425ad1dea75bcb6f8158e10df30
 
 - `src/cli.ts`: CLI entry point (`hyperliquid-vaults`) for ranking Hyperliquid vaults, inspecting vault details, and checking wallet allocations
 - `src/analytics.ts`: TVL, APR, drawdown, period PnL, and Herfindahl-Hirschman Index (HHI) depositor concentration analytics
+- `src/history.ts`: Paginated vault capital flows and equity and PnL history
+- `src/history-format.ts`: Table and CSV formatters for vault capital flows and performance history
 - `src/clients.ts`: Read-only `@siebly/hyperliquid-api` client setup
 - `src/format.ts`: Table and JSON formatters for vault reports
 - `src/validation.ts`: Vault and wallet address validation

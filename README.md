@@ -33,6 +33,8 @@ clients.ts (lazy mainnet/testnet RestClient cache)
 - **Compare vaults side by side** (`compare <addr1> <addr2> [...]`): validate, deduplicate, and compare any set of Hyperliquid vaults by TVL, PnL, and APR.
 - **Rank and filter vaults** (`rank <addr1> <addr2> [...]`): sort vaults by `tvl`, `apr`, `pnl`, `followers`, or `volume30d`, with optional `--open-only`, `--exclude-closed`, and `--min-tvl <usd>` filters.
 - **Check a wallet's vault positions** (`user <walletAddress>`): list vaults led by a wallet and its vault deposits.
+- **Track vault capital flows** (`flows <address>`): fetch deposits, withdrawals and distributions for a vault or a depositor wallet, with daily UTC and per-vault totals.
+- **Export vault performance history** (`history <vaultAddress>`): separate equity changes into PnL and capital flows, and export equity and PnL samples.
 - **Zero-network analytics subpath** (`hyperliquid-vault-tracker/analytics`): compute peak-to-trough equity drawdown, depositor concentration (top-1/top-5/top-10 shares and HHI), multi-metric vault rankings, and wallet allocation breakdowns on any fetched payload.
 - **Machine-readable output and timeouts**: pass `--json` for scripting and agents, `--timeout <ms>` for bounded requests, and `--testnet` for Hyperliquid testnet.
 
@@ -102,11 +104,23 @@ A bare vault address is treated as `inspect`, so `hyperliquid-vaults 0xdfc24b077
 | `compare <vaultAddress1> <vaultAddress2> [...]` | Side-by-side table of two or more vaults, sorted by TVL |
 | `rank <vaultAddress1> [...]` | Ranked table of one or more vaults with filters |
 | `user <walletAddress>` | Vaults led by a wallet and its vault deposits |
+| `flows <address>` | Vault deposits, withdrawals and distributions over a time range |
+| `history <vaultAddress>` | Sampled equity and PnL history for one period |
 | `<vaultAddress>` | Same as `inspect <vaultAddress>` |
 
 | Flag | Applies to | Default | Description |
 | --- | --- | --- | --- |
-| `--top <n>` | `inspect` | `10` | Number of top depositors to list, `0` to `1000`. `0` hides the list |
+| `--top <n>` | `inspect`, `flows`, `history` | `10` for `inspect`, `20` for `flows` and `history` | Number of rows to list, `0` to `1000`. `0` hides the list |
+| `--days <n>` | `flows` | `7` | Days before the end time, `1` to `3650`. Cannot be combined with `--start` |
+| `--start <time>` | `flows` | 7 days before end | Inclusive start time |
+| `--end <time>` | `flows` | now | Inclusive end time |
+| `--wallet` | `flows` | off | Read a depositor wallet instead of a vault |
+| `--vault <address>` | `flows --wallet` | off | Restrict wallet transactions to one vault |
+| `--type <type>` | `flows` | all | Filter by `deposit`, `withdrawal` or `distribution` |
+| `--max-pages <n>` | `flows` | `20` | Maximum ledger pages, `1` to `100` |
+| `--period <period>` | `history` | `month` | `day`, `week`, `month`, `allTime`, `perpDay`, `perpWeek`, `perpMonth` or `perpAllTime` |
+| `--csv` | `flows`, `history` | off | Export all collected rows as CSV |
+| `--output <file>` | `flows`, `history` | off | Save JSON, or CSV with `--csv`, to a new file. Existing files are not overwritten |
 | `--user <wallet>` | `inspect` | off | Include the vault position of this wallet (`followerState`) |
 | `--sort <metric>` | `rank` | `tvl` | Sort metric: `tvl`, `apr`, `pnl`, `followers`, or `volume30d` |
 | `--open-only` | `rank` | off | Keep only vaults that currently allow deposits |
@@ -370,6 +384,47 @@ hyperliquid-vaults inspect 0x0000000000000000000000000000000000000001
 Vault not found: 0x0000000000000000000000000000000000000001
 ```
 
+## Vault deposits, withdrawals and performance history
+
+```bash
+# Vault transactions over the last 30 days, with daily UTC totals
+hyperliquid-vaults flows 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --days 30
+
+# Export withdrawals for a fixed UTC date range
+hyperliquid-vaults flows 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --start 2026-12-01 --end 2026-12-15 --type withdrawal --csv --output withdrawals.csv
+
+# A depositor wallet's transactions across all its vaults
+hyperliquid-vaults flows 0xdf3c7a2872693f814f0c2a3507869d342927f540 --wallet --start 2025-10-01 --json
+
+# Separate trading PnL from changes caused by deposits and withdrawals
+hyperliquid-vaults history 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --period month
+```
+
+`flows` reads the public ledger through `getUserNonFundingLedgerUpdates` in pages of up to 2000 entries. Deposits include the initial funding recorded when a vault was created. Withdrawals use the net amount received by the depositor, with the leader commission stored separately in `commissionUsd`. Net flow is deposits minus withdrawals and distributions, from the vault's perspective. In wallet mode, a positive net flow means the wallet added capital to vaults on balance. Parent vault results cover that vault only; pass a child address to read a child vault.
+
+Times are inclusive and accept Unix milliseconds, `YYYY-MM-DD`, or an ISO date-time with `Z` or a UTC offset. A date-only `--end` includes the whole UTC day, or stops at the current time if it is today.
+
+If a later page fails or the page limit is reached, the command returns the transactions already collected, sets `complete` to `false` and adds a warning. The result covers only ledger entries retained by Hyperliquid. Tables show the latest 31 UTC days with transactions; use `--top` to change the number of individual transactions displayed. CSV exports of `flows` contain all collected matching transactions, while JSON also includes daily and per-vault totals.
+
+`history` combines the equity and PnL samples returned by `getVaultDetails`. Hyperliquid samples these series, so individual transactions do not appear as separate points. Implied net capital flow is the change in equity minus the change in PnL. Maximum PnL drawdown measures the largest fall in cumulative PnL, excluding the effect of withdrawals. Compounded return multiplies each interval's growth, calculated as one plus the PnL change divided by starting equity. The result is `n/a` if an interval has missing data or starts with zero equity, such as the first interval of a vault's `allTime` history.
+
+```ts
+import { HLP_VAULT_ADDRESS, fetchVaultFlows, fetchVaultHistory } from 'hyperliquid-vault-tracker';
+import { formatVaultFlowsCsv } from 'hyperliquid-vault-tracker/format';
+
+const flows = await fetchVaultFlows(HLP_VAULT_ADDRESS, {
+  days: 30,
+  timeoutMs: 15_000,
+});
+if (flows) {
+  console.log(flows.totals, flows.daily);
+  console.log(formatVaultFlowsCsv(flows));
+}
+
+const history = await fetchVaultHistory(HLP_VAULT_ADDRESS, { period: 'week' });
+console.log(history?.summary);
+```
+
 ## Output fields
 
 ### Vault report (`inspect`, and each row of `compare` and `children --json`)
@@ -484,6 +539,8 @@ const allocation = summarisePortfolioAllocation(overview);
 | `fetchVaultComparison(vaultAddresses, options)` | `testnet`, `timeoutMs`. Deduplicates addresses and drops addresses that are not vaults |
 | `fetchChildVaults(parentVaultAddress, options)` | `testnet`, `timeoutMs`. Returns `{ parent, children }`, or `null` if the parent is not found |
 | `fetchUserVaultOverview(walletAddress, options)` | `testnet`, `timeoutMs` |
+| `fetchVaultFlows(address, options)` | `testnet`, `timeoutMs`, `days`, `start`, `end`, `scope` (`vault` or `wallet`), `vaultAddress` (wallet scope), `type`, `maxPages`. Returns `null` if a vault-scoped address is not a vault |
+| `fetchVaultHistory(vaultAddress, options)` | `testnet`, `timeoutMs`, `period`. Returns `null` if the vault or requested period is unavailable |
 
 Invalid addresses, `topFollowers`, or `timeoutMs` values throw `ValidationError`.
 

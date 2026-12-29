@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added the `flows` command and `fetchVaultFlows` for paginated vault deposits, withdrawals and distributions, for vaults or depositor wallets, with daily UTC and per-vault summaries.
+- Added the `history` command, `fetchVaultHistory` and `analyseVaultHistory` for equity and PnL time series. Both commands support JSON and CSV exports.
+
 - CLI: accept `--flag=value`, allow flags before addresses, reject unknown flags, and report unknown commands separately from invalid addresses.
 - CLI: invalid address errors state the expected format (0x followed by 40 hex characters).
 - CLI: `compare` and `rank` list requested addresses that are not vaults on stderr, and exit with 1 when none of them is a vault.

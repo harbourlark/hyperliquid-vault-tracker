@@ -4,6 +4,13 @@ import type {
 } from './analytics.js';
 import type { UserVaultOverview, VaultReport } from './index.js';
 
+export {
+  formatVaultFlows,
+  formatVaultFlowsCsv,
+  formatVaultHistory,
+  formatVaultHistoryCsv,
+} from './history-format.js';
+
 /** Hyperliquid caps the followers array in vaultDetails at 100 entries. */
 const FOLLOWER_LIST_CAP = 100;
 
