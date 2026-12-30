@@ -300,3 +300,18 @@ export {
   type VaultTradesOptions,
   type VaultTradesReport,
 } from './trades.js';
+
+export {
+  checkVaultChanges,
+  compareVaultSnapshots,
+  formatVaultWatchReport,
+  readVaultWatchState,
+  snapshotVault,
+  type VaultWatchBaseline,
+  type VaultWatchEvent,
+  type VaultWatchOptions,
+  type VaultWatchReport,
+  type VaultWatchResult,
+  type VaultWatchSnapshot,
+  type VaultWatchState,
+} from './watch.js';

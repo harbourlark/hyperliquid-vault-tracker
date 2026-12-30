@@ -24,6 +24,8 @@ import {
   type VaultTradeGroup,
   type VaultTradesOptions,
 } from './trades.js';
+import { checkVaultChanges, formatVaultWatchReport, type VaultWatchOptions } from './watch.js';
+import { validateTimeoutMs } from './validation.js';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
@@ -57,7 +59,8 @@ const VALID_SORT_METRICS = new Set<VaultSortMetric>([
 
 const VALUE_FLAGS = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top',
   '--days', '--start', '--end', '--vault', '--type', '--max-pages', '--period', '--output',
-  '--dex', '--coin', '--min-value', '--group', '--side', '--view']);
+  '--dex', '--coin', '--min-value', '--group', '--side', '--view', '--state', '--interval', '--count',
+  '--tvl-change', '--record']);
 const HISTORY_FLAGS = new Set(['--days', '--start', '--end', '--wallet', '--vault',
   '--type', '--max-pages', '--period', '--output', '--csv']);
 const BOOLEAN_FLAGS = new Set([
@@ -69,12 +72,13 @@ const BOOLEAN_FLAGS = new Set([
   '--wallet',
   '--open-only',
   '--exclude-closed',
+  '--changes-only',
   '--help',
   '-h',
   '--version',
   '-v',
 ]);
-const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure', 'trades']);
+const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure', 'trades', 'watch']);
 
 const HELP = `${pkg.name} v${pkg.version}
 
@@ -92,6 +96,7 @@ Usage:
   hyperliquid-vaults history <vaultAddress> [--period day|week|month|allTime|perpDay|perpWeek|perpMonth|perpAllTime] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults exposure <vaultAddress> [...] [--wallet] [--no-children] [--dex <name,...> | --all-dexs] [--coin <coin,...>] [--min-value <usd>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults trades <vaultAddress> [...] [--no-children] [--days <n> | --start <time>] [--end <time>] [--coin <coin,...>] [--side buy|sell] [--min-value <usd>] [--group coin|vault|day] [--view summary|fills] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
+  hyperliquid-vaults watch <vaultAddress> [...] --state <file> [--interval <seconds>] [--count <n>] [--tvl-change <percent>] [--changes-only] [--record <file.ndjson>] [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults --version | -v
   hyperliquid-vaults --help | -h
 
@@ -222,6 +227,90 @@ export async function runCli(rawArgs: string[]): Promise<void> {
     throw new ValidationError(
       `Unknown command "${first}". Run with --help for usage.`,
     );
+  }
+
+  const watchFlags = ['--state', '--interval', '--count', '--tvl-change', '--record', '--changes-only'];
+  if (cmd !== 'watch') {
+    for (let i = 0; i < args.length; i++) {
+      const flag = args[i]!;
+      if (watchFlags.includes(flag)) throw new ValidationError(flag + ' does not apply to ' + cmd + '.');
+      if (VALUE_FLAGS.has(flag)) i++;
+    }
+  } else {
+    const allowed = new Set([...watchFlags, '--timeout', '--testnet', '--json']);
+    for (let i = 0; i < args.length; i++) {
+      const flag = args[i]!;
+      if (flag.startsWith('-')) {
+        if (!allowed.has(flag)) throw new ValidationError(flag + ' does not apply to watch.');
+        if (VALUE_FLAGS.has(flag)) i++;
+      }
+    }
+    const addresses = requireAddresses(rest, 1, 'watch');
+    const stateFile = parseFlagValue(args, '--state');
+    if (stateFile === undefined) throw new ValidationError('watch requires --state <file>.');
+    const numericFlag = (flag: string, fallback: number): number => {
+      const raw = parseFlagValue(args, flag);
+      if (raw === undefined) return fallback;
+      if (!/^[0-9]+([.][0-9]+)?$/.test(raw) || !Number.isFinite(Number(raw))) {
+        throw new ValidationError(flag + ' must be a non-negative number.');
+      }
+      return Number(raw);
+    };
+    const interval = numericFlag('--interval', 60);
+    if (!Number.isInteger(interval) || interval < 5 || interval > 86400) {
+      throw new ValidationError('--interval must be an integer between 5 and 86400 seconds.');
+    }
+    // Without --interval or --count, check once. With --interval only, continue until interrupted.
+    const count = numericFlag('--count', args.includes('--interval') ? 0 : 1);
+    if (!Number.isInteger(count) || count < 0 || count > 1000000) {
+      throw new ValidationError('--count must be an integer between 0 (unlimited) and 1000000.');
+    }
+    const tvlChangePercent = numericFlag('--tvl-change', 5);
+    if (tvlChangePercent <= 0) throw new ValidationError('--tvl-change must be greater than zero.');
+    const recordFile = parseFlagValue(args, '--record');
+    const options: VaultWatchOptions = {
+      stateFile,
+      testnet,
+      tvlChangePercent,
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(recordFile !== undefined ? { recordFile } : {}),
+    };
+    validateTimeoutMs(timeoutMs);
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+    let completed = 0;
+    let monitoring = false;
+    try {
+      do {
+        const report = await checkVaultChanges(addresses, options);
+        completed++;
+        if (!report.complete) process.exitCode = 1;
+        else if (monitoring) process.exitCode = 0;
+        monitoring = true;
+        if (json) {
+          process.stdout.write(JSON.stringify(report) + '\n');
+        } else {
+          const text = formatVaultWatchReport(report, args.includes('--changes-only'));
+          if (text) console.log(text);
+        }
+        if ((count !== 0 && completed >= count) || controller.signal.aborted) break;
+        await new Promise<void>((done) => {
+          const finish = () => {
+            clearTimeout(timer);
+            controller.signal.removeEventListener('abort', finish);
+            done();
+          };
+          const timer = setTimeout(finish, interval * 1000);
+          controller.signal.addEventListener('abort', finish, { once: true });
+        });
+      } while (!controller.signal.aborted);
+    } finally {
+      process.removeListener('SIGINT', stop);
+      process.removeListener('SIGTERM', stop);
+    }
+    return;
   }
 
   const exposureFlags = ['--dex', '--all-dexs', '--no-children', '--coin', '--min-value'];

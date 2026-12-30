@@ -108,6 +108,7 @@ A bare vault address is treated as `inspect`, so `hyperliquid-vaults 0xdfc24b077
 | `history <vaultAddress>` | Sampled equity and PnL history for one period |
 | `exposure <vaultAddress> [...]` | Combined perpetual positions across vaults and child vaults, or proportional wallet exposure |
 | `<vaultAddress>` | Same as `inspect <vaultAddress>` |
+| `watch <vaultAddress> [...] --state <file>` | Monitor TVL, deposit status, leader and depositor changes across runs |
 
 | Flag | Applies to | Default | Description |
 | --- | --- | --- | --- |
@@ -498,6 +499,19 @@ const report = await fetchVaultTrades(['0xdfc24b077bc1425ad1dea75bcb6f8158e10df3
 });
 console.log(report.summary);
 ```
+
+## Monitor vault changes
+
+`watch` checks one or more vaults for changes in TVL, deposit availability, closure, leader, leader commission and the depositor list returned by Hyperliquid.
+
+```sh
+hyperliquid-vaults watch 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --state vault-state.json
+hyperliquid-vaults watch 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 0x010461c14e146ac35fe42271bdc1134ee31c703a --state vault-state.json --interval 300 --tvl-change 2 --changes-only --record vault-events.ndjson
+```
+
+By default, `watch` checks once, which makes it suitable for a scheduled job. Use `--interval` to repeat the check every 5 to 86,400 seconds until interrupted with Ctrl+C, and add `--count` to stop after a fixed number of checks. `--tvl-change` sets the absolute percentage change to report (default 5). Each vault is compared with the snapshot saved after its last reported event, so gradual TVL changes are detected once they reach the threshold. Hyperliquid returns a limited depositor list; entering or leaving that list does not necessarily mean a deposit or a full withdrawal.
+
+The state file persists between runs and is replaced atomically. If a request fails, that vault's previous snapshot is retained and the command exits with status 1. State files are specific to Mainnet or Testnet. `--json` prints one JSON line per check, and `--record` appends the same records to an NDJSON file. `--changes-only` suppresses unchanged vaults in text output. The library function `checkVaultChanges` performs the same single check.
 
 ## Output fields
 

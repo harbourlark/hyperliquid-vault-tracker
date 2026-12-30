@@ -63,3 +63,4 @@ Public vault and account-state reads require no API keys or private keys. If aut
 - Siebly Docs llms.txt: https://docs.siebly.com/llms.txt
 - Siebly Website: https://siebly.io and https://siebly.com
 - `hyperliquid-vaults exposure <vaultAddress> [...]` combines perpetual positions across vaults and child vaults; add `--wallet` for proportional depositor exposure.
+- `hyperliquid-vaults watch <vaultAddress> [...] --state <file>` monitors vault TVL, deposit status, closure, leader, commission and depositor changes, with persistent state and optional NDJSON recording. Library: `checkVaultChanges`.
