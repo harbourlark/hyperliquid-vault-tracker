@@ -17,6 +17,13 @@ import {
   formatVaultExposure,
   formatVaultExposureCsv,
 } from './exposure.js';
+import {
+  fetchVaultTrades,
+  formatVaultTrades,
+  formatVaultTradesCsv,
+  type VaultTradeGroup,
+  type VaultTradesOptions,
+} from './trades.js';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
@@ -50,7 +57,7 @@ const VALID_SORT_METRICS = new Set<VaultSortMetric>([
 
 const VALUE_FLAGS = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top',
   '--days', '--start', '--end', '--vault', '--type', '--max-pages', '--period', '--output',
-  '--dex', '--coin', '--min-value']);
+  '--dex', '--coin', '--min-value', '--group', '--side', '--view']);
 const HISTORY_FLAGS = new Set(['--days', '--start', '--end', '--wallet', '--vault',
   '--type', '--max-pages', '--period', '--output', '--csv']);
 const BOOLEAN_FLAGS = new Set([
@@ -67,7 +74,7 @@ const BOOLEAN_FLAGS = new Set([
   '--version',
   '-v',
 ]);
-const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure']);
+const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure', 'trades']);
 
 const HELP = `${pkg.name} v${pkg.version}
 
@@ -84,6 +91,7 @@ Usage:
   hyperliquid-vaults flows <address> [--wallet [--vault <vaultAddress>]] [--days <n> | --start <time>] [--end <time>] [--type deposit|withdrawal|distribution] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults history <vaultAddress> [--period day|week|month|allTime|perpDay|perpWeek|perpMonth|perpAllTime] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults exposure <vaultAddress> [...] [--wallet] [--no-children] [--dex <name,...> | --all-dexs] [--coin <coin,...>] [--min-value <usd>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
+  hyperliquid-vaults trades <vaultAddress> [...] [--no-children] [--days <n> | --start <time>] [--end <time>] [--coin <coin,...>] [--side buy|sell] [--min-value <usd>] [--group coin|vault|day] [--view summary|fills] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults --version | -v
   hyperliquid-vaults --help | -h
 
@@ -219,7 +227,7 @@ export async function runCli(rawArgs: string[]): Promise<void> {
   const exposureFlags = ['--dex', '--all-dexs', '--no-children', '--coin', '--min-value'];
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
-    if (cmd !== 'exposure' && exposureFlags.includes(flag)) {
+    if (cmd !== 'exposure' && !(cmd === 'trades' && ['--no-children', '--coin', '--min-value'].includes(flag)) && exposureFlags.includes(flag)) {
       throw new ValidationError(flag + ' does not apply to ' + cmd + '.');
     }
     if (VALUE_FLAGS.has(flag)) i += 1;
@@ -290,6 +298,101 @@ export async function runCli(rawArgs: string[]): Promise<void> {
       process.stdout.write(content);
     } else {
       console.log(content);
+    }
+    return;
+  }
+
+  if (args.includes('--group') || args.includes('--side') || args.includes('--view')) {
+    if (cmd !== 'trades') throw new ValidationError('--group, --side and --view apply only to trades.');
+  }
+
+  if (cmd === 'trades') {
+    const allowed = new Set([
+      '--no-children', '--days', '--start', '--end', '--coin', '--side', '--min-value',
+      '--group', '--view', '--max-pages', '--top', '--timeout', '--testnet', '--json',
+      '--csv', '--output',
+    ]);
+    for (let i = 0; i < args.length; i++) {
+      const flag = args[i]!;
+      if (flag.startsWith('-')) {
+        if (!allowed.has(flag)) throw new ValidationError(flag + ' does not apply to trades.');
+        if (VALUE_FLAGS.has(flag)) i++;
+      }
+    }
+    const addresses = requireAddresses(rest, 1, 'trades');
+    const csv = args.includes('--csv');
+    if (json && csv) throw new ValidationError('Use either --json or --csv, not both.');
+    const numberFlag = (flag: string): number | undefined => {
+      const raw = parseFlagValue(args, flag);
+      if (raw === undefined) return undefined;
+      if (!/^[0-9]+([.][0-9]+)?$/.test(raw) || !Number.isFinite(Number(raw))) {
+        throw new ValidationError(flag + ' must be a non-negative number.');
+      }
+      return Number(raw);
+    };
+    const timeFlag = (flag: string): number | undefined => {
+      const raw = parseFlagValue(args, flag);
+      if (raw === undefined) return undefined;
+      const value = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+      if (!Number.isFinite(value) || value < 0) {
+        throw new ValidationError(flag + ' must be an ISO date or Unix time in milliseconds.');
+      }
+      return value;
+    };
+    const group = (parseFlagValue(args, '--group') ?? 'coin') as VaultTradeGroup;
+    const side = parseFlagValue(args, '--side');
+    if (side !== undefined && side !== 'buy' && side !== 'sell') {
+      throw new ValidationError('--side must be buy or sell.');
+    }
+    const viewRaw = parseFlagValue(args, '--view');
+    if (viewRaw !== undefined && viewRaw !== 'summary' && viewRaw !== 'fills') {
+      throw new ValidationError('--view must be summary or fills.');
+    }
+    const top = numberFlag('--top') ?? 20;
+    if (!Number.isInteger(top) || top > 1000) {
+      throw new ValidationError('--top must be an integer between 0 and 1000.');
+    }
+    const output = parseFlagValue(args, '--output');
+    if (output !== undefined && existsSync(output)) {
+      throw new ValidationError('Output file already exists: ' + output);
+    }
+    const options: VaultTradesOptions = {
+      testnet,
+      includeChildren: !args.includes('--no-children'),
+      group,
+    };
+    if (timeoutMs !== undefined) options.timeoutMs = timeoutMs;
+    const fields = {
+      days: numberFlag('--days'),
+      start: timeFlag('--start'),
+      end: timeFlag('--end'),
+      maxPages: numberFlag('--max-pages'),
+      minValueUsd: numberFlag('--min-value'),
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined) Object.assign(options, { [key]: value });
+    }
+    const coins = parseFlagValue(args, '--coin');
+    if (coins !== undefined) options.coins = coins.split(',').map((c) => c.trim());
+    if (side !== undefined) options.side = side;
+    const report = await fetchVaultTrades(addresses, options);
+    const view = viewRaw ?? (csv ? 'fills' : 'summary');
+    const content = csv
+      ? formatVaultTradesCsv(report, view)
+      : json || output !== undefined
+        ? JSON.stringify(report, null, 2) + '\n'
+        : formatVaultTrades(report, view, top);
+    if (!report.complete) process.exitCode = 1;
+    if (output !== undefined) {
+      writeFileSync(output, content.endsWith('\n') ? content : content + '\n', { flag: 'wx' });
+      console.error('Wrote ' + output);
+    } else if (csv || json) {
+      process.stdout.write(content);
+    } else {
+      console.log(content);
+    }
+    if (!report.complete && (csv || json || output !== undefined)) {
+      for (const warning of report.warnings) console.error('Warning: ' + warning);
     }
     return;
   }

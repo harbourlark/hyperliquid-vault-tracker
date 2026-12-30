@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added the `trades` command and `fetchVaultTrades` for paginated fills across vaults and child vaults, with market, side and value filters, summaries by market, vault or UTC day, and JSON and CSV exports.
+
+
 - Added the `exposure` command, `fetchVaultExposure` and `fetchWalletVaultExposure` for combined perpetual positions across vaults, child vaults and HIP-3 DEXs, with proportional depositor exposure and JSON and CSV exports.
 
 - Added the `flows` command and `fetchVaultFlows` for paginated vault deposits, withdrawals and distributions, for vaults or depositor wallets, with daily UTC and per-vault summaries.

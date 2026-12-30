@@ -288,3 +288,15 @@ export type {
   VaultExposurePosition,
   VaultMarketExposure,
 } from './exposure.js';
+
+export {
+  fetchVaultTrades,
+  summariseVaultTrades,
+  formatVaultTrades,
+  formatVaultTradesCsv,
+  type VaultTrade,
+  type VaultTradeGroup,
+  type VaultTradeSummary,
+  type VaultTradesOptions,
+  type VaultTradesReport,
+} from './trades.js';

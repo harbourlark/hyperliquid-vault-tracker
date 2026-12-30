@@ -464,6 +464,41 @@ const wallet = await fetchWalletVaultExposure('0xdf3c7a2872693f814f0c2a3507869d3
 console.log(wallet.vaults, wallet.positions);
 ```
 
+## Vault trading history
+
+`trades` downloads fills for one or more vaults, including their child vaults, and groups them by market. Each child vault is included only once, even when several requested vaults share it.
+
+```sh
+hyperliquid-vaults trades 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --days 1 --top 20
+hyperliquid-vaults trades 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --days 7 --coin BTC,ETH --group vault
+hyperliquid-vaults trades 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --start 2026-12-29 --end 2026-12-30 --group day
+hyperliquid-vaults trades 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --no-children --side sell --min-value 1000 --csv --output vault-trades.csv
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--days`, `--start`, `--end` | Time range. The default is the last 7 days. Start and end accept ISO dates or Unix milliseconds. |
+| `--coin`, `--side`, `--min-value` | Filter fills by market, buy or sell side, and minimum fill value in USD. A bare ticker also matches HIP-3 markets. |
+| `--group` | Summarise by `coin` (default), `vault` or UTC `day`. |
+| `--view` | Show `summary` or individual `fills`. CSV defaults to individual fills; other output defaults to a summary. |
+| `--max-pages` | Maximum number of 2,000-fill pages per vault, default 5. |
+| `--no-children` | Read only the requested vaults. |
+
+Closed PnL excludes trading costs and funding. Hyperliquid retains only the 10,000 most recent fills for each address. If a request fails or the page limit is reached, the command reports incomplete data and exits with status 1. Existing output files are not overwritten.
+
+Library usage:
+
+```ts
+import { fetchVaultTrades } from 'hyperliquid-vault-tracker';
+
+const report = await fetchVaultTrades(['0xdfc24b077bc1425ad1dea75bcb6f8158e10df303'], {
+  days: 1,
+  coins: ['BTC', 'ETH'],
+  group: 'vault',
+});
+console.log(report.summary);
+```
+
 ## Output fields
 
 ### Vault report (`inspect`, and each row of `compare` and `children --json`)
