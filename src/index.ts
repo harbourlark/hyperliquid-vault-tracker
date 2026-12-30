@@ -273,3 +273,18 @@ export type {
   VaultFollower,
   VaultSortMetric,
 };
+
+export {
+  aggregateVaultExposure,
+  fetchVaultExposure,
+  fetchWalletVaultExposure,
+  formatVaultExposure,
+  formatVaultExposureCsv,
+} from './exposure.js';
+export type {
+  ExposureAccount,
+  VaultExposure,
+  VaultExposureOptions,
+  VaultExposurePosition,
+  VaultMarketExposure,
+} from './exposure.js';

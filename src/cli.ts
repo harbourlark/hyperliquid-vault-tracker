@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { accessSync, realpathSync, writeFileSync } from 'node:fs';
+import { accessSync, existsSync, realpathSync, writeFileSync } from 'node:fs';
 import {
   VAULT_HISTORY_PERIODS,
   fetchVaultFlows,
@@ -11,6 +11,12 @@ import {
   formatVaultHistory,
   formatVaultHistoryCsv,
 } from './history-format.js';
+import {
+  fetchVaultExposure,
+  fetchWalletVaultExposure,
+  formatVaultExposure,
+  formatVaultExposureCsv,
+} from './exposure.js';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
@@ -43,10 +49,13 @@ const VALID_SORT_METRICS = new Set<VaultSortMetric>([
 ]);
 
 const VALUE_FLAGS = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top',
-  '--days', '--start', '--end', '--vault', '--type', '--max-pages', '--period', '--output']);
+  '--days', '--start', '--end', '--vault', '--type', '--max-pages', '--period', '--output',
+  '--dex', '--coin', '--min-value']);
 const HISTORY_FLAGS = new Set(['--days', '--start', '--end', '--wallet', '--vault',
   '--type', '--max-pages', '--period', '--output', '--csv']);
 const BOOLEAN_FLAGS = new Set([
+  '--no-children',
+  '--all-dexs',
   '--testnet',
   '--json',
   '--csv',
@@ -58,7 +67,7 @@ const BOOLEAN_FLAGS = new Set([
   '--version',
   '-v',
 ]);
-const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history']);
+const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure']);
 
 const HELP = `${pkg.name} v${pkg.version}
 
@@ -74,6 +83,7 @@ Usage:
   hyperliquid-vaults user <walletAddress> [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults flows <address> [--wallet [--vault <vaultAddress>]] [--days <n> | --start <time>] [--end <time>] [--type deposit|withdrawal|distribution] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults history <vaultAddress> [--period day|week|month|allTime|perpDay|perpWeek|perpMonth|perpAllTime] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
+  hyperliquid-vaults exposure <vaultAddress> [...] [--wallet] [--no-children] [--dex <name,...> | --all-dexs] [--coin <coin,...>] [--min-value <usd>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults --version | -v
   hyperliquid-vaults --help | -h
 
@@ -204,6 +214,84 @@ export async function runCli(rawArgs: string[]): Promise<void> {
     throw new ValidationError(
       `Unknown command "${first}". Run with --help for usage.`,
     );
+  }
+
+  const exposureFlags = ['--dex', '--all-dexs', '--no-children', '--coin', '--min-value'];
+  for (let i = 0; i < args.length; i += 1) {
+    const flag = args[i]!;
+    if (cmd !== 'exposure' && exposureFlags.includes(flag)) {
+      throw new ValidationError(flag + ' does not apply to ' + cmd + '.');
+    }
+    if (VALUE_FLAGS.has(flag)) i += 1;
+  }
+
+  if (cmd === 'exposure') {
+    const allowed = new Set([
+      ...exposureFlags, '--wallet', '--top', '--timeout', '--testnet', '--json', '--csv', '--output',
+    ]);
+    for (let i = 0; i < args.length; i += 1) {
+      const flag = args[i]!;
+      if (flag.startsWith('-')) {
+        if (!allowed.has(flag)) throw new ValidationError(flag + ' does not apply to exposure.');
+        if (VALUE_FLAGS.has(flag)) i += 1;
+      }
+    }
+    const wallet = args.includes('--wallet');
+    const addresses = wallet
+      ? [requireAddress(rest[0], 'wallet address')]
+      : requireAddresses(rest, 1, 'exposure');
+    if (wallet && rest.length !== 1) throw new ValidationError('exposure --wallet accepts one wallet address.');
+    const csv = args.includes('--csv');
+    if (json && csv) throw new ValidationError('Use either --json or --csv, not both.');
+    const allDexs = args.includes('--all-dexs');
+    const dexRaw = parseFlagValue(args, '--dex');
+    if (allDexs && dexRaw !== undefined) throw new ValidationError('Use either --dex or --all-dexs, not both.');
+    const list = (raw: string | undefined) => raw?.split(',').map((s) => s.trim());
+    const numberFlag = (flag: string, fallback: number): number => {
+      const raw = parseFlagValue(args, flag);
+      if (raw === undefined) return fallback;
+      if (!/^[0-9]+([.][0-9]+)?$/.test(raw) || !Number.isFinite(Number(raw))) {
+        throw new ValidationError(flag + ' must be a non-negative number.');
+      }
+      return Number(raw);
+    };
+    const top = numberFlag('--top', 20);
+    if (!Number.isInteger(top) || top > 1000) throw new ValidationError('--top must be an integer between 0 and 1000.');
+    const output = parseFlagValue(args, '--output');
+    if (output !== undefined && existsSync(output)) {
+      throw new ValidationError('Output file already exists: ' + output);
+    }
+    const dexs = list(dexRaw);
+    const coins = list(parseFlagValue(args, '--coin'));
+    const options = {
+      testnet,
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      includeChildren: !args.includes('--no-children'),
+      allDexs,
+      ...(dexs ? { dexs } : {}),
+      ...(coins ? { coins } : {}),
+      minValueUsd: numberFlag('--min-value', 0),
+    };
+    const report = wallet
+      ? await fetchWalletVaultExposure(addresses[0]!, options)
+      : await fetchVaultExposure(addresses, options);
+    for (const warning of report.warnings) console.error('Warning: ' + warning);
+    if (!report.complete) process.exitCode = 1;
+    if (!wallet && report.vaults.length === 0) return;
+    const content = csv
+      ? formatVaultExposureCsv(report)
+      : json || output !== undefined
+        ? JSON.stringify(report, null, 2) + '\n'
+        : formatVaultExposure(report, top);
+    if (output !== undefined) {
+      writeFileSync(output, content.endsWith('\n') ? content : content + '\n', { flag: 'wx' });
+      console.error('Wrote ' + output);
+    } else if (csv || json) {
+      process.stdout.write(content);
+    } else {
+      console.log(content);
+    }
+    return;
   }
 
   if (cmd !== 'flows' && cmd !== 'history') {

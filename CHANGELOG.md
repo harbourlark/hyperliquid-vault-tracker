@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the `exposure` command, `fetchVaultExposure` and `fetchWalletVaultExposure` for combined perpetual positions across vaults, child vaults and HIP-3 DEXs, with proportional depositor exposure and JSON and CSV exports.
+
 - Added the `flows` command and `fetchVaultFlows` for paginated vault deposits, withdrawals and distributions, for vaults or depositor wallets, with daily UTC and per-vault summaries.
 - Added the `history` command, `fetchVaultHistory` and `analyseVaultHistory` for equity and PnL time series. Both commands support JSON and CSV exports.
 

@@ -106,26 +106,31 @@ A bare vault address is treated as `inspect`, so `hyperliquid-vaults 0xdfc24b077
 | `user <walletAddress>` | Vaults led by a wallet and its vault deposits |
 | `flows <address>` | Vault deposits, withdrawals and distributions over a time range |
 | `history <vaultAddress>` | Sampled equity and PnL history for one period |
+| `exposure <vaultAddress> [...]` | Combined perpetual positions across vaults and child vaults, or proportional wallet exposure |
 | `<vaultAddress>` | Same as `inspect <vaultAddress>` |
 
 | Flag | Applies to | Default | Description |
 | --- | --- | --- | --- |
-| `--top <n>` | `inspect`, `flows`, `history` | `10` for `inspect`, `20` for `flows` and `history` | Number of rows to list, `0` to `1000`. `0` hides the list |
+| `--top <n>` | `inspect`, `flows`, `history`, `exposure` | `10` for `inspect`, `20` for `flows`, `history` and `exposure` | Number of rows to list, `0` to `1000`. `0` hides the list |
 | `--days <n>` | `flows` | `7` | Days before the end time, `1` to `3650`. Cannot be combined with `--start` |
 | `--start <time>` | `flows` | 7 days before end | Inclusive start time |
 | `--end <time>` | `flows` | now | Inclusive end time |
-| `--wallet` | `flows` | off | Read a depositor wallet instead of a vault |
+| `--wallet` | `flows`, `exposure` | off | Read a depositor wallet instead of a vault |
 | `--vault <address>` | `flows --wallet` | off | Restrict wallet transactions to one vault |
 | `--type <type>` | `flows` | all | Filter by `deposit`, `withdrawal` or `distribution` |
 | `--max-pages <n>` | `flows` | `20` | Maximum ledger pages, `1` to `100` |
 | `--period <period>` | `history` | `month` | `day`, `week`, `month`, `allTime`, `perpDay`, `perpWeek`, `perpMonth` or `perpAllTime` |
-| `--csv` | `flows`, `history` | off | Export all collected rows as CSV |
-| `--output <file>` | `flows`, `history` | off | Save JSON, or CSV with `--csv`, to a new file. Existing files are not overwritten |
+| `--csv` | `flows`, `history`, `exposure` | off | Export all collected rows as CSV |
+| `--output <file>` | `flows`, `history`, `exposure` | off | Save JSON, or CSV with `--csv`, to a new file. Existing files are not overwritten |
 | `--user <wallet>` | `inspect` | off | Include the vault position of this wallet (`followerState`) |
 | `--sort <metric>` | `rank` | `tvl` | Sort metric: `tvl`, `apr`, `pnl`, `followers`, or `volume30d` |
 | `--open-only` | `rank` | off | Keep only vaults that currently allow deposits |
 | `--exclude-closed` | `rank` | off | Drop closed vaults |
 | `--min-tvl <usd>` | `rank` | off | Drop vaults whose TVL is below this USD amount |
+| `--dex <name,...>`, `--all-dexs` | `exposure` | main DEX only | Also read selected or all HIP-3 DEXs |
+| `--coin <coin,...>` | `exposure` | all | Filter markets by coin |
+| `--min-value <usd>` | `exposure` | `0` | Minimum combined gross exposure per market |
+| `--no-children` | `exposure` | off | Exclude child vaults |
 | `--timeout <ms>` | all | SDK default (10 s) | Per-request timeout in milliseconds, `1` to `120000` |
 | `--testnet` | all | off | Query Hyperliquid testnet instead of mainnet |
 | `--json` | all | off | Print JSON instead of tables |
@@ -423,6 +428,40 @@ if (flows) {
 
 const history = await fetchVaultHistory(HLP_VAULT_ADDRESS, { period: 'week' });
 console.log(history?.summary);
+```
+
+## Combined vault positions and wallet exposure
+
+```bash
+# Combine HLP positions with those of all its child vaults
+hyperliquid-vaults exposure 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+
+# Estimate a depositor's proportional positions across every vault it holds
+hyperliquid-vaults exposure 0xdf3c7a2872693f814f0c2a3507869d342927f540 --wallet
+
+# Include HIP-3 DEXs and export selected markets
+hyperliquid-vaults exposure 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --all-dexs --coin BTC,ETH,TSLA --csv
+
+# Read only the specified vaults, plus one HIP-3 DEX
+hyperliquid-vaults exposure 0x010461c14e146ac35fe42271bdc1134ee31c703a --no-children --dex xyz --min-value 1000 --json
+```
+
+`exposure` uses `getPerpAccountSummary` to read perpetual positions. It groups long and short positions by DEX and market, showing both gross and net exposure when vaults hold opposite sides. Overlapping parent and child vault addresses are read only once.
+
+With `--wallet`, pass one depositor address. The command divides that wallet's equity in each vault by the vault's latest reported equity and scales the vault's positions by this fraction. Equity samples can lag behind current deposits, so wallet exposure is an estimate. This mode covers positions held through vaults, not the wallet's own trading positions.
+
+The main perpetual DEX is always included. Add `--dex xyz,...` for selected HIP-3 DEXs or `--all-dexs` for all of them. `--coin` accepts an exact name such as `xyz:TSLA`, or a bare ticker to match that ticker across DEXs. `--min-value` removes markets whose combined gross exposure is below the specified USD amount. JSON exports include individual positions, entry prices, estimated mark prices, leverage and liquidation prices. CSV exports contain one row per market.
+
+If a request fails, the command prints the available data, marks the report as incomplete and exits with 1. Requests are sequential snapshots rather than an atomic exchange snapshot.
+
+```ts
+import { HLP_VAULT_ADDRESS, fetchVaultExposure, fetchWalletVaultExposure } from 'hyperliquid-vault-tracker';
+
+const exposure = await fetchVaultExposure([HLP_VAULT_ADDRESS], { allDexs: false });
+console.log(exposure.markets, exposure.totals);
+
+const wallet = await fetchWalletVaultExposure('0xdf3c7a2872693f814f0c2a3507869d342927f540');
+console.log(wallet.vaults, wallet.positions);
 ```
 
 ## Output fields
