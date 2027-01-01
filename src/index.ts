@@ -317,3 +317,4 @@ export {
 } from './watch.js';
 
 export * from './funding.js';
+export * from './orders.js';

@@ -108,6 +108,7 @@ A bare vault address is treated as `inspect`, so `hyperliquid-vaults 0xdfc24b077
 | `history <vaultAddress>` | Sampled equity and PnL history for one period |
 | `funding <vaultAddress1> [...]` | Funding payments received and paid, optionally combined with closed trading PnL |
 | `exposure <vaultAddress> [...]` | Combined perpetual positions across vaults and child vaults, or proportional wallet exposure |
+| `orders <vaultAddress1> [...]` | Open limit and trigger orders across vaults, child vaults and HIP-3 DEXs |
 | `<vaultAddress>` | Same as `inspect <vaultAddress>` |
 | `watch <vaultAddress> [...] --state <file>` | Monitor TVL, deposit status, leader and depositor changes across runs |
 
@@ -540,6 +541,30 @@ console.log(report.totals, report.combined);
 ```
 
 See the [Hyperliquid SDK documentation](https://docs.siebly.com/hyperliquid/) and [Siebly](https://siebly.com) for other account and market data methods.
+
+## Vault open orders
+
+```bash
+hyperliquid-vaults orders 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+hyperliquid-vaults orders 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --view orders --coin BTC,ETH --max-distance 1
+hyperliquid-vaults orders 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --type trigger --all-dexs --csv --output vault-orders.csv
+```
+
+Read current limit orders, stop orders and take-profit orders for one or more vaults and their child vaults, including any attached trigger orders. The summary groups orders by market; use `--group vault` to group them by vault. Summaries keep limit order values separate from trigger order values.
+
+| Option | Description |
+| --- | --- |
+| `--dex <name,...>` or `--all-dexs` | Also read selected or all HIP-3 DEXs |
+| `--coin <coin,...>` | Filter by market; a bare ticker also matches that ticker on HIP-3 DEXs |
+| `--side buy` or `--side sell` | Filter by order side |
+| `--type limit`, `--type trigger` or `--type reduce-only` | Filter by order type |
+| `--min-value <usd>` | Hide orders below this remaining value |
+| `--max-distance <percent>` | Keep orders within this percentage distance of the mid price |
+| `--view summary` or `--view orders` | Show grouped totals or individual orders. CSV defaults to individual orders |
+
+Limit order values multiply the remaining size by the limit price. Trigger order values use the trigger price. A position-wide trigger with no fixed size has a null `valueUsd` and is excluded when `--min-value` is greater than zero. `distancePct` is the signed difference between the order's price and the mid price, as a percentage of the mid price.
+
+In TypeScript, import `fetchVaultOrders` from the package and pass an array of vault addresses and `VaultOrdersOptions`. If a child vault or DEX request fails, the report retains the other results, sets complete to false and lists the error in warnings. The CLI exits with 1 for an incomplete report.
 
 ## Monitor vault changes
 

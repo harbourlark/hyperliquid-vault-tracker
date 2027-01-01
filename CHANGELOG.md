@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the `orders` command and `fetchVaultOrders` for open limit and trigger orders across vaults, child vaults and HIP-3 DEXs, with distance from mid prices, filters, summaries by market or vault, and JSON and CSV exports.
+
 - Added the `funding` command and `fetchVaultFunding` for paginated funding payments across vaults and child vaults, with market, direction and position filters, summaries by market, vault or UTC day, optional combination with closed trading PnL, and JSON and CSV exports.
 
 - Added the `watch` command and `checkVaultChanges` for monitoring vault TVL, deposit status, closure, leader, commission and depositor changes, with persistent state and NDJSON recordings.
