@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the `funding` command and `fetchVaultFunding` for paginated funding payments across vaults and child vaults, with market, direction and position filters, summaries by market, vault or UTC day, optional combination with closed trading PnL, and JSON and CSV exports.
+
 - Added the `watch` command and `checkVaultChanges` for monitoring vault TVL, deposit status, closure, leader, commission and depositor changes, with persistent state and NDJSON recordings.
 
 - Added the `trades` command and `fetchVaultTrades` for paginated fills across vaults and child vaults, with market, side and value filters, summaries by market, vault or UTC day, and JSON and CSV exports.

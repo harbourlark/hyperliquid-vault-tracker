@@ -315,3 +315,5 @@ export {
   type VaultWatchSnapshot,
   type VaultWatchState,
 } from './watch.js';
+
+export * from './funding.js';

@@ -24,6 +24,7 @@ import {
   type VaultTradeGroup,
   type VaultTradesOptions,
 } from './trades.js';
+import { fetchVaultFunding, formatVaultFunding, formatVaultFundingCsv, type VaultFundingGroup, type VaultFundingOptions, type VaultFundingView } from './funding.js';
 import { checkVaultChanges, formatVaultWatchReport, type VaultWatchOptions } from './watch.js';
 import { validateTimeoutMs } from './validation.js';
 import { createRequire } from 'node:module';
@@ -60,10 +61,10 @@ const VALID_SORT_METRICS = new Set<VaultSortMetric>([
 const VALUE_FLAGS = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top',
   '--days', '--start', '--end', '--vault', '--type', '--max-pages', '--period', '--output',
   '--dex', '--coin', '--min-value', '--group', '--side', '--view', '--state', '--interval', '--count',
-  '--tvl-change', '--record']);
+  '--tvl-change', '--record', '--direction', '--position']);
 const HISTORY_FLAGS = new Set(['--days', '--start', '--end', '--wallet', '--vault',
   '--type', '--max-pages', '--period', '--output', '--csv']);
-const BOOLEAN_FLAGS = new Set([
+const BOOLEAN_FLAGS = new Set(['--include-trades',
   '--no-children',
   '--all-dexs',
   '--testnet',
@@ -78,7 +79,7 @@ const BOOLEAN_FLAGS = new Set([
   '--version',
   '-v',
 ]);
-const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure', 'trades', 'watch']);
+const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure', 'trades', 'funding', 'watch']);
 
 const HELP = `${pkg.name} v${pkg.version}
 
@@ -96,6 +97,7 @@ Usage:
   hyperliquid-vaults history <vaultAddress> [--period day|week|month|allTime|perpDay|perpWeek|perpMonth|perpAllTime] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults exposure <vaultAddress> [...] [--wallet] [--no-children] [--dex <name,...> | --all-dexs] [--coin <coin,...>] [--min-value <usd>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults trades <vaultAddress> [...] [--no-children] [--days <n> | --start <time>] [--end <time>] [--coin <coin,...>] [--side buy|sell] [--min-value <usd>] [--group coin|vault|day] [--view summary|fills] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
+  hyperliquid-vaults funding <vaultAddress> [...] [--no-children] [--days <n> | --start <time>] [--end <time>] [--coin <coin,...>] [--direction received|paid] [--position long|short] [--group coin|vault|day] [--include-trades] [--view summary|payments|combined] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults watch <vaultAddress> [...] --state <file> [--interval <seconds>] [--count <n>] [--tvl-change <percent>] [--changes-only] [--record <file.ndjson>] [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults --version | -v
   hyperliquid-vaults --help | -h
@@ -227,6 +229,110 @@ export async function runCli(rawArgs: string[]): Promise<void> {
     throw new ValidationError(
       `Unknown command "${first}". Run with --help for usage.`,
     );
+  }
+
+  if (cmd === 'funding') {
+    const allowed = new Set([
+      '--no-children', '--days', '--start', '--end', '--coin', '--direction', '--position',
+      '--group', '--view', '--max-pages', '--top', '--timeout', '--testnet', '--json',
+      '--csv', '--output', '--include-trades',
+    ]);
+    for (let i = 0; i < args.length; i++) {
+      const flag = args[i]!;
+      if (flag.startsWith('-')) {
+        if (!allowed.has(flag)) throw new ValidationError(flag + ' does not apply to funding.');
+        if (VALUE_FLAGS.has(flag)) i++;
+      }
+    }
+    const addresses = requireAddresses(rest, 1, 'funding');
+    const csv = args.includes('--csv');
+    if (json && csv) throw new ValidationError('Use either --json or --csv, not both.');
+    const numberFlag = (flag: string): number | undefined => {
+      const raw = parseFlagValue(args, flag);
+      if (raw === undefined) return undefined;
+      if (!/^[0-9]+([.][0-9]+)?$/.test(raw) || !Number.isFinite(Number(raw))) {
+        throw new ValidationError(flag + ' must be a non-negative number.');
+      }
+      return Number(raw);
+    };
+    const timeFlag = (flag: string): number | undefined => {
+      const raw = parseFlagValue(args, flag);
+      if (raw === undefined) return undefined;
+      const value = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+      if (!Number.isFinite(value) || value < 0) {
+        throw new ValidationError(flag + ' must be an ISO date or Unix time in milliseconds.');
+      }
+      return value;
+    };
+    const includeTrades = args.includes('--include-trades');
+    const group = (parseFlagValue(args, '--group') ?? 'coin') as VaultFundingGroup;
+    const direction = parseFlagValue(args, '--direction');
+    if (direction !== undefined && direction !== 'received' && direction !== 'paid') {
+      throw new ValidationError('--direction must be received or paid.');
+    }
+    const position = parseFlagValue(args, '--position');
+    if (position !== undefined && position !== 'long' && position !== 'short') {
+      throw new ValidationError('--position must be long or short.');
+    }
+    const viewRaw = parseFlagValue(args, '--view');
+    if (viewRaw !== undefined && viewRaw !== 'summary' && viewRaw !== 'payments' && viewRaw !== 'combined') {
+      throw new ValidationError('--view must be summary, payments or combined.');
+    }
+    if (viewRaw === 'combined' && !includeTrades) {
+      throw new ValidationError('--view combined requires --include-trades.');
+    }
+    const top = numberFlag('--top') ?? 20;
+    if (!Number.isInteger(top) || top > 1000) {
+      throw new ValidationError('--top must be an integer between 0 and 1000.');
+    }
+    const output = parseFlagValue(args, '--output');
+    if (output !== undefined && existsSync(output)) {
+      throw new ValidationError('Output file already exists: ' + output);
+    }
+    const options: VaultFundingOptions = {
+      testnet,
+      includeChildren: !args.includes('--no-children'),
+      includeTrades,
+      group,
+      ...(direction ? { direction } : {}),
+      ...(position ? { position } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    };
+    const days = numberFlag('--days');
+    const start = timeFlag('--start');
+    const end = timeFlag('--end');
+    const maxPages = numberFlag('--max-pages');
+    if (days !== undefined) options.days = days;
+    if (start !== undefined) options.start = start;
+    if (end !== undefined) options.end = end;
+    if (maxPages !== undefined) options.maxPages = maxPages;
+    const coins = parseFlagValue(args, '--coin');
+    if (coins !== undefined) options.coins = coins.split(',').map((c) => c.trim());
+
+    const report = await fetchVaultFunding(addresses, options);
+    const view: VaultFundingView = viewRaw ?? (includeTrades ? 'combined' : csv ? 'payments' : 'summary');
+    const content = csv
+      ? formatVaultFundingCsv(report, view)
+      : json || output !== undefined
+        ? JSON.stringify(report, null, 2) + '\n'
+        : formatVaultFunding(report, view, top);
+    if (!report.complete) process.exitCode = 1;
+    if (output !== undefined) {
+      writeFileSync(output, content.endsWith('\n') ? content : content + '\n', { flag: 'wx' });
+      console.error('Wrote ' + output);
+    } else if (csv || json) {
+      process.stdout.write(content);
+    } else {
+      console.log(content);
+    }
+    if (!report.complete && (csv || json || output !== undefined)) {
+      for (const warning of report.warnings) console.error('Warning: ' + warning);
+    }
+    return;
+  }
+
+  for (const flag of ['--direction', '--position', '--include-trades']) {
+    if (args.includes(flag)) throw new ValidationError(flag + ' applies only to funding.');
   }
 
   const watchFlags = ['--state', '--interval', '--count', '--tvl-change', '--record', '--changes-only'];

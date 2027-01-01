@@ -106,6 +106,7 @@ A bare vault address is treated as `inspect`, so `hyperliquid-vaults 0xdfc24b077
 | `user <walletAddress>` | Vaults led by a wallet and its vault deposits |
 | `flows <address>` | Vault deposits, withdrawals and distributions over a time range |
 | `history <vaultAddress>` | Sampled equity and PnL history for one period |
+| `funding <vaultAddress1> [...]` | Funding payments received and paid, optionally combined with closed trading PnL |
 | `exposure <vaultAddress> [...]` | Combined perpetual positions across vaults and child vaults, or proportional wallet exposure |
 | `<vaultAddress>` | Same as `inspect <vaultAddress>` |
 | `watch <vaultAddress> [...] --state <file>` | Monitor TVL, deposit status, leader and depositor changes across runs |
@@ -499,6 +500,46 @@ const report = await fetchVaultTrades(['0xdfc24b077bc1425ad1dea75bcb6f8158e10df3
 });
 console.log(report.summary);
 ```
+
+## Vault funding payments
+
+`funding` downloads funding payments for one or more vaults, including their child vaults, through `getUserFundingHistory()` in `@siebly/hyperliquid-api`. It reads public data and needs no API key. Positive amounts are USDC received and negative amounts are USDC paid.
+
+```sh
+hyperliquid-vaults funding 0x010461c14e146ac35fe42271bdc1134ee31c703a --days 7
+hyperliquid-vaults funding 0x010461c14e146ac35fe42271bdc1134ee31c703a --days 1 --group day --include-trades
+hyperliquid-vaults funding 0x010461c14e146ac35fe42271bdc1134ee31c703a --days 7 --coin BTC,ETH --position short --group vault
+hyperliquid-vaults funding 0x010461c14e146ac35fe42271bdc1134ee31c703a --start 2026-12-29 --end 2026-12-30 --csv --output vault-funding.csv
+```
+
+| Flag | Description |
+| --- | --- |
+| `--days`, `--start`, `--end` | Default to the last 7 days. Start and end are inclusive ISO dates or Unix milliseconds. Use plain UTC dates or include a time zone. |
+| `--group` | Summarise by `coin` (default), `vault` or UTC `day`. |
+| `--coin` | Comma-separated markets. A bare ticker also matches that ticker on HIP-3 DEXs. |
+| `--direction` | Keep only `received` or `paid` funding payments. |
+| `--position` | Keep only payments for `long` or `short` positions. |
+| `--include-trades` | Fetch fills for the same vaults, markets and time range, and add closed trading PnL to net funding. Cannot be combined with `--direction` or `--position`. |
+| `--view` | Show `summary`, individual `payments` or `combined` results. CSV defaults to individual payments unless `--include-trades` is set. |
+| `--max-pages` | Maximum pages per vault, default 20, maximum 100. Each funding page contains up to 500 payments. |
+| `--no-children` | Read only the specified vaults. |
+| `--top` | Limit displayed text rows, default 20. JSON and CSV exports contain every matching record. |
+
+The combined result is closed trading PnL plus net funding. It excludes unrealised PnL and other trading costs, and covers the entire vault rather than an individual depositor's share. If a page limit or request failure makes the report incomplete, `complete` is `false`, warnings describe the problem and the command exits with status 1. `--output` writes a new file and refuses to overwrite an existing one.
+
+```ts
+import { fetchVaultFunding } from 'hyperliquid-vault-tracker';
+
+const report = await fetchVaultFunding(['0x010461c14e146ac35fe42271bdc1134ee31c703a'], {
+  days: 7,
+  coins: ['BTC', 'ETH'],
+  group: 'day',
+  includeTrades: true,
+});
+console.log(report.totals, report.combined);
+```
+
+See the [Hyperliquid SDK documentation](https://docs.siebly.com/hyperliquid/) and [Siebly](https://siebly.com) for other account and market data methods.
 
 ## Monitor vault changes
 
