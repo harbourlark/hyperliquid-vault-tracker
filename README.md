@@ -109,6 +109,7 @@ A bare vault address is treated as `inspect`, so `hyperliquid-vaults 0xdfc24b077
 | `funding <vaultAddress1> [...]` | Funding payments received and paid, optionally combined with closed trading PnL |
 | `exposure <vaultAddress> [...]` | Combined perpetual positions across vaults and child vaults, or proportional wallet exposure |
 | `orders <vaultAddress1> [...]` | Open limit and trigger orders across vaults, child vaults and HIP-3 DEXs |
+| `order-history <vaultAddress1> [...]` | Filled, cancelled and rejected orders, rejection reasons and order lifetimes |
 | `<vaultAddress>` | Same as `inspect <vaultAddress>` |
 | `watch <vaultAddress> [...] --state <file>` | Monitor TVL, deposit status, leader and depositor changes across runs |
 
@@ -565,6 +566,42 @@ Read current limit orders, stop orders and take-profit orders for one or more va
 Limit order values multiply the remaining size by the limit price. Trigger order values use the trigger price. A position-wide trigger with no fixed size has a null `valueUsd` and is excluded when `--min-value` is greater than zero. `distancePct` is the signed difference between the order's price and the mid price, as a percentage of the mid price.
 
 In TypeScript, import `fetchVaultOrders` from the package and pass an array of vault addresses and `VaultOrdersOptions`. If a child vault or DEX request fails, the report retains the other results, sets complete to false and lists the error in warnings. The CLI exits with 1 for an incomplete report.
+
+## Vault order history
+
+```bash
+hyperliquid-vaults order-history 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+hyperliquid-vaults order-history 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --state rejected --view orders --coin BTC,ETH
+hyperliquid-vaults order-history 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --start 2026-12-01 --end 2026-12-17 --group day
+hyperliquid-vaults order-history 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --status perpMarginRejected,openInterestIncreaseRejected --csv --output rejected-orders.csv
+```
+
+Read recent filled, cancelled and rejected orders for vaults and their child vaults, including HIP-3 markets returned by Hyperliquid. Each order appears once, with its latest status and the chronological list of its status changes in `events`. The report counts each rejection reason and shows the median time from order creation to the final status of filled, rejected and cancelled orders.
+
+| Option | Description |
+| --- | --- |
+| `--days <n>`, `--start <time>` and `--end <time>` | Filter by the time of the latest status change. The default includes all returned history. Dates are UTC; timestamps need a time zone. Start is inclusive and end is exclusive |
+| `--coin <coin,...>` and `--side buy\|sell` | Filter by market or side; a bare ticker also matches that ticker on HIP-3 DEXs |
+| `--type limit\|trigger\|reduce-only` | Filter by order type |
+| `--state <state,...>` | Filter by `filled`, `open`, `triggered`, `rejected`, `cancelled` or `unknown` |
+| `--status <status,...>` | Filter by exact Hyperliquid status, such as `perpMarginRejected` or `liquidatedCanceled` |
+| `--group coin\|vault\|day` | Summarise by market, vault or UTC day of the latest status change |
+| `--view summary` or `--view orders` | Show grouped totals or individual orders. CSV defaults to individual orders |
+
+Percentages use all orders matching the filters as their denominator. The `filled` count refers to orders whose latest status is filled; use `trades` for individual executions and partial fills.
+
+Hyperliquid returns at most 2,000 recent status changes per vault or wallet. This command cannot retrieve older changes beyond that limit. JSON output includes each vault's covered time range and marks `reachedLimit` when the response reaches it. Some orders at the oldest end of that range may have an incomplete list of status changes.
+
+In TypeScript, import `fetchVaultOrderHistory` and pass an array of vault addresses and `VaultOrderHistoryOptions`. Use `formatVaultOrderHistory` or `formatVaultOrderHistoryCsv` to format the report. If a child vault or history request fails, the other results are retained and the CLI exits with 1. A rate-limit response stops the request with an error.
+
+```ts
+import { fetchVaultOrderHistory } from 'hyperliquid-vault-tracker';
+
+const report = await fetchVaultOrderHistory(['0xdfc24b077bc1425ad1dea75bcb6f8158e10df303'], { outcomes: ['rejected'] });
+console.log(report.rejectionReasons);
+```
+
+See the [Hyperliquid SDK documentation](https://docs.siebly.com/hyperliquid/) for the underlying `getOrderHistory` method.
 
 ## Monitor vault changes
 

@@ -26,6 +26,7 @@ import {
 } from './trades.js';
 import { fetchVaultFunding, formatVaultFunding, formatVaultFundingCsv, type VaultFundingGroup, type VaultFundingOptions, type VaultFundingView } from './funding.js';
 import { fetchVaultOrders, formatVaultOrders, formatVaultOrdersCsv, type VaultOrdersOptions } from './orders.js';
+import { runOrderHistoryCommand } from './order-history-cli.js';
 import { checkVaultChanges, formatVaultWatchReport, type VaultWatchOptions } from './watch.js';
 import { validateTimeoutMs } from './validation.js';
 import { createRequire } from 'node:module';
@@ -62,7 +63,7 @@ const VALID_SORT_METRICS = new Set<VaultSortMetric>([
 const VALUE_FLAGS = new Set(['--timeout', '--sort', '--min-tvl', '--user', '--top',
   '--days', '--start', '--end', '--vault', '--type', '--max-pages', '--period', '--output',
   '--dex', '--coin', '--min-value', '--group', '--side', '--view', '--state', '--interval', '--count',
-  '--tvl-change', '--record', '--direction', '--position', '--max-distance']);
+  '--tvl-change', '--record', '--direction', '--position', '--max-distance', '--status']);
 const HISTORY_FLAGS = new Set(['--days', '--start', '--end', '--wallet', '--vault',
   '--type', '--max-pages', '--period', '--output', '--csv']);
 const BOOLEAN_FLAGS = new Set(['--include-trades',
@@ -80,7 +81,7 @@ const BOOLEAN_FLAGS = new Set(['--include-trades',
   '--version',
   '-v',
 ]);
-const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure', 'trades', 'funding', 'orders', 'watch']);
+const COMMANDS = new Set(['inspect', 'children', 'compare', 'rank', 'user', 'flows', 'history', 'exposure', 'trades', 'funding', 'orders', 'order-history', 'watch']);
 
 const HELP = `${pkg.name} v${pkg.version}
 
@@ -100,6 +101,7 @@ Usage:
   hyperliquid-vaults trades <vaultAddress> [...] [--no-children] [--days <n> | --start <time>] [--end <time>] [--coin <coin,...>] [--side buy|sell] [--min-value <usd>] [--group coin|vault|day] [--view summary|fills] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults funding <vaultAddress> [...] [--no-children] [--days <n> | --start <time>] [--end <time>] [--coin <coin,...>] [--direction received|paid] [--position long|short] [--group coin|vault|day] [--include-trades] [--view summary|payments|combined] [--max-pages <n>] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults orders <vaultAddress> [...] [--no-children] [--dex <name,...> | --all-dexs] [--coin <coin,...>] [--side buy|sell] [--type limit|trigger|reduce-only] [--min-value <usd>] [--max-distance <percent>] [--group coin|vault] [--view summary|orders] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
+  hyperliquid-vaults order-history <vaultAddress> [...] [--no-children] [--days <n> | --start <time>] [--end <time>] [--coin <coin,...>] [--side buy|sell] [--type limit|trigger|reduce-only] [--state <state,...>] [--status <status,...>] [--group coin|vault|day] [--view summary|orders] [--top <n>] [--timeout <ms>] [--testnet] [--json | --csv] [--output <file>]
   hyperliquid-vaults watch <vaultAddress> [...] --state <file> [--interval <seconds>] [--count <n>] [--tvl-change <percent>] [--changes-only] [--record <file.ndjson>] [--timeout <ms>] [--testnet] [--json]
   hyperliquid-vaults --version | -v
   hyperliquid-vaults --help | -h
@@ -231,6 +233,16 @@ export async function runCli(rawArgs: string[]): Promise<void> {
     throw new ValidationError(
       `Unknown command "${first}". Run with --help for usage.`,
     );
+  }
+
+  if (cmd === 'order-history') {
+    let commandIndex = -1;
+    for (let i = 0; i < args.length; i++) {
+      if (VALUE_FLAGS.has(args[i]!)) { i++; continue; }
+      if (args[i] === 'order-history') { commandIndex = i; break; }
+    }
+    await runOrderHistoryCommand(args.filter((_, i) => i !== commandIndex));
+    return;
   }
 
   if (cmd === 'orders') {

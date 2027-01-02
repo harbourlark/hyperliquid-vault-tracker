@@ -69,6 +69,10 @@ Public vault and account-state reads require no API keys or private keys. If aut
 
 - `hyperliquid-vaults orders <vaultAddress> [...]` and the library function `fetchVaultOrders` read open limit and trigger orders for vaults and child vaults, optionally including HIP-3 DEXs, with JSON and CSV exports.
 
+## Vault order history
+
+- `hyperliquid-vaults order-history <vaultAddress> [...]` and the library function `fetchVaultOrderHistory` combine historical order status changes for vaults and child vaults and report outcomes, rejection reasons and order lifetimes as text, JSON or CSV.
+
 ## Vault funding
 
 - `hyperliquid-vaults funding <vaultAddress> [...]` and the library function `fetchVaultFunding` return paginated public funding payments for vaults and their child vaults. Use `--include-trades` to combine closed trading PnL with net funding. Supports JSON and CSV exports.

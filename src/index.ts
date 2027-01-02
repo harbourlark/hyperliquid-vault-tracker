@@ -318,3 +318,4 @@ export {
 
 export * from './funding.js';
 export * from './orders.js';
+export * from './order-history.js';
